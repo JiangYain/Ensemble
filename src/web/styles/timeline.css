@@ -12,7 +12,7 @@
  *
  * 颜色：Ensemble 目前只有浅色主题，这里不做主题系统。对话区用到的颜色都先映射成下面这几个“角色”，
  * 规则里只引用角色，不写具体色值；将来要做深色，只需替换这一组映射。
- * 朱砂（--teal）在对话区只出现在三处：进行中（转动标记）、键盘焦点（输入框外框）、定位到消息时的外框。已完成不是朱砂——
+ * 朱砂（--teal）用于进行中的标记和消息的定位框。已完成不是朱砂——
  * 本主题里朱砂与红是同一种颜色，完成用朱砂就会和失败混在一起。 */
 .focus-main {
   container: conv / inline-size;
@@ -63,12 +63,13 @@
 
 /* ───────────────────────── 时间线 ───────────────────────── */
 
+/* 最矮也留出工具条那一行（36px）：再矮的窗口里，Timeline.tsx 把“回到最新”收进这一行，它的中心因此始终在可视、可点的地方。 */
 .timeline {
   position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
-  min-height: 0;
+  min-height: 36px;
 }
 
 /* 顶部工具条：只有内容滚到它下面时才出现分隔线。 */
@@ -225,6 +226,25 @@
 .jump[data-new]:hover {
   background: var(--fill-hover);
   color: var(--ink);
+}
+
+/*
+ * 容器矮到放不下悬浮层（Timeline.tsx：可视高度 < 96px，极矮窗口）：按钮不再悬浮，成为工具条（.timeline-tools，固定的一行 36px）里最右边的内联按钮，
+ * 仍是 32px 高。它在时间线可视区的顶部、随工具条固定，不依赖正文的滚动区有没有高度，也不会被外层 .focus-main 裁掉。
+ * 不要悬浮时的阴影与淡入上浮（那是为了从正文里浮出来）；“有新内容”仍是实心的，一眼能认出。
+ */
+.jump[data-inline] {
+  position: static;
+  z-index: auto;
+  flex: none;
+  margin-left: auto;
+  translate: none;
+  animation: none;
+  box-shadow: 0 0 0 1px var(--conv-rule);
+}
+
+.jump[data-inline][data-new] {
+  box-shadow: none;
 }
 
 /* 内容滚到输入框上沿时淡出，而不是被一刀切断。 */
@@ -920,6 +940,21 @@ i[data-sign="del"] {
 
 .diag-text {
   color: var(--conv-ink-2);
+}
+
+/* 上下文压缩：夹在工作步骤组之间的一行极简安静记录，无图标、无双行副文与时间戳，字号色阶对齐步骤摘要标题。 */
+.diag--compact {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  color: var(--conv-ink-2);
+  font-size: 12.5px;
+  line-height: 20px;
+}
+
+.timeline-inner > .work + .diag--compact,
+.timeline-inner > .diag--compact + .work {
+  margin-top: var(--conv-tight);
 }
 
 .run-marker {

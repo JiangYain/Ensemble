@@ -34,7 +34,7 @@ const CHILD = "ses_child";
 const RECENT = "ses_recent";
 
 /**
- * 一批老会话：A（完成）、B（失败）、C（待命，不算已结束）、PARENT 与它的下级 CHILD（都完成）、RECENT（完成，只有 2 天）。
+ * 一批老会话：A（完成）、B（失败）、C（待命，可以归档）、PARENT 与它的下级 CHILD（都完成）、RECENT（完成，只有 2 天）。
  * 距 NOW 的天数：A 40、B 35、C 33、PARENT 32、CHILD 31（所以 PARENT 这棵树的最后活动是 31 天前）、RECENT 2。
  */
 const OLD: SessionFixture[] = [
@@ -319,13 +319,41 @@ describe("archiving over HTTP", () => {
     await client.post(`/api/sessions/${held.sessionId}/stop`);
   });
 
-  it("does not archive a session that is only on standby, however old", async () => {
-    const service = await boot(await homeWith(OLD));
+  it("archives a session that is only on standby like a finished one, leaves its record and state alone, and unarchiving puts it back as it was", async () => {
+    const home = await homeWith(OLD);
+    const before = await readFile(logOf(home, C));
+    const service = await boot(home);
     const client = api(service);
+    expect(service.hub.summary(C)).toMatchObject({ phase: "ready", messages: { pending: 0 } });
 
-    expect(await archive(client, "archive", C)).toEqual({ changed: [], skipped: [{ id: C, reason: "active" }] });
+    expect(await archive(client, "archive", C)).toEqual({ changed: [C], skipped: [] });
+
+    expect(service.hub.summary(C)).toMatchObject({ phase: "ready", archivedBy: "user", archivedAt: expect.any(String) });
+    expect(idsOf(await listed(client, "?archived=only"))).toEqual([C]);
+    expect(idsOf(await listed(client))).not.toContain(C);
+    expect(existsSync(join(dirname(logOf(home, C)), "archive.json"))).toBe(true);
+    await service.hub.flush();
+    expect(await readFile(logOf(home, C))).toEqual(before);
+
+    expect(await archive(client, "unarchive", C)).toEqual({ changed: [C], skipped: [] });
     expect(service.hub.summary(C)).toMatchObject({ phase: "ready" });
     expect(service.hub.summary(C)?.archivedAt).toBeUndefined();
+    expect(idsOf(await listed(client))).toContain(C);
+    expect(await readFile(logOf(home, C))).toEqual(before);
+  });
+
+  it("archives the standby session together with a finished one in one request, and refuses the one that is working, id by id", async () => {
+    const service = await boot(await homeWith(OLD));
+    const client = api(service);
+    const { body: held } = await delegate(client, "Wait for guidance [fixture:hold]");
+    await until(() => service.hub.state(held.sessionId)?.status === "running");
+
+    const result = await archive(client, "archive", C, held.sessionId, A);
+
+    expect(result).toEqual({ changed: [C, A], skipped: [{ id: held.sessionId, reason: "active" }] });
+    expect(idsOf(await listed(client, "?archived=only"))).toEqual([A, C]);
+    expect(service.hub.summary(held.sessionId)?.archivedAt).toBeUndefined();
+    await client.post(`/api/sessions/${held.sessionId}/stop`);
   });
 
   it("pushes the changed summary to an open page when a session is archived and unarchived", async () => {
@@ -508,13 +536,15 @@ describe("the retention policy over HTTP", () => {
     expect(saved.status).toBe(200);
     const body = await client.json<RetentionResponse>(saved);
     expect(body.retention).toEqual({ keepDays: 30, keepCount: null });
-    // A、B 各一个，PARENT 这棵树两个（最后活动是 31 天前）；待命的 C 不算已结束，RECENT 只有 2 天。
-    expect(body.lastSweep).toMatchObject({ archived: 4 });
+    // A、B、C（待命的与已结束的一样可以归档）各一个，PARENT 这棵树两个（最后活动是 31 天前）；RECENT 只有 2 天。
+    expect(body.lastSweep).toMatchObject({ archived: 5 });
 
     const archived = await listed(client, "?archived=only");
-    expect(idsOf(archived)).toEqual([A, B, CHILD, PARENT]);
+    expect(idsOf(archived)).toEqual([A, B, C, CHILD, PARENT]);
     expect(archived.every((session) => session.archivedBy === "retention")).toBe(true);
-    expect(idsOf(await listed(client))).toEqual([C, RECENT]);
+    // 归档不改变会话：C 仍是待命。
+    expect(archived.find((session) => session.id === C)).toMatchObject({ phase: "ready" });
+    expect(idsOf(await listed(client))).toEqual([RECENT]);
     expect(JSON.parse(await readFile(pathsFor(home).settings, "utf8"))).toMatchObject({ retention: { keepDays: 30, keepCount: null } });
 
     const again = await client.json<RetentionResponse>(await client.put("/api/retention", { keepDays: 30, keepCount: null }));
@@ -523,29 +553,29 @@ describe("the retention policy over HTTP", () => {
     await first.close("restart");
     const second = await boot(home);
     const state = await api(second).json<StateSnapshot>(await api(second).get("/api/state"));
-    expect(state.archivedCount).toBe(4);
+    expect(state.archivedCount).toBe(5);
     expect(state.retention).toEqual({ keepDays: 30, keepCount: null });
-    expect(idsOf(state.sessions)).toEqual([C, RECENT]);
+    expect(idsOf(state.sessions)).toEqual([RECENT]);
     expect(await second.retention.sweep()).toMatchObject({ archived: 0 });
     // 清扫只加标记，会话的记录一个字节都没动。
     expect(await readFile(logOf(home, A))).toEqual(before);
   });
 
-  it("counts roots in keepCount, lets a standby session keep its place, and turning the policy off unarchives nothing", async () => {
+  it("counts roots in keepCount, archives a standby session beyond them like any finished one, and turning the policy off unarchives nothing", async () => {
     const home = await homeWith(OLD);
     const service = await boot(home);
     const client = api(service);
 
-    // 按最后活动由近到远：RECENT、PARENT 这棵树、C、B、A。保留 2 棵：C 排第三但不是已结束的，不归档；B、A 归档。
+    // 按最后活动由近到远：RECENT、PARENT 这棵树、C、B、A。保留 2 棵：C（待命，与已结束的一样算数）、B、A 都在名额之外，归档。
     const saved = await client.json<RetentionResponse>(await client.put("/api/retention", { keepDays: null, keepCount: 2 }));
-    expect(saved.lastSweep).toMatchObject({ archived: 2 });
-    expect(idsOf(await listed(client, "?archived=only"))).toEqual([A, B]);
-    expect(idsOf(await listed(client))).toEqual([C, CHILD, PARENT, RECENT]);
+    expect(saved.lastSweep).toMatchObject({ archived: 3 });
+    expect(idsOf(await listed(client, "?archived=only"))).toEqual([A, B, C]);
+    expect(idsOf(await listed(client))).toEqual([CHILD, PARENT, RECENT]);
 
     const off = await client.json<RetentionResponse>(await client.put("/api/retention", { keepDays: null, keepCount: null }));
     expect(off.retention).toEqual({ keepDays: null, keepCount: null });
     expect(off.lastSweep).toMatchObject({ archived: 0 });
-    expect(idsOf(await listed(client, "?archived=only"))).toEqual([A, B]);
+    expect(idsOf(await listed(client, "?archived=only"))).toEqual([A, B, C]);
     expect(JSON.parse(await readFile(pathsFor(home).settings, "utf8"))).not.toHaveProperty("retention");
   });
 

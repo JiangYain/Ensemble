@@ -108,11 +108,11 @@ interface OpenReasoning {
 
 function usagePayload(totals: CursorTokenTotals): Record<string, number | string> {
   return {
-    inputTokens: totals.input,
-    outputTokens: totals.output,
-    cachedReadTokens: totals.cacheRead,
+    ...(totals.inputReported !== false ? { inputTokens: totals.input } : {}),
+    ...(totals.outputReported !== false ? { outputTokens: totals.output } : {}),
+    ...(totals.cacheReported !== false ? { cachedReadTokens: totals.cacheRead } : {}),
     ...(totals.reasoning > 0 ? { thoughtTokens: totals.reasoning } : {}),
-    totalTokens: totals.total,
+    ...(totals.totalReported !== false ? { totalTokens: totals.total } : {}),
     source: "cursor",
   };
 }
@@ -574,6 +574,10 @@ export class CursorTurnTranslator {
     totals.reasoning += turn.reasoning;
     totals.total += turn.total;
     totals.reported = true;
+    if (turn.inputReported) totals.inputReported = true;
+    if (turn.outputReported) totals.outputReported = true;
+    if (turn.cacheReported) totals.cacheReported = true;
+    if (turn.totalReported) totals.totalReported = true;
     return [this.#event("usage.updated", usagePayload(totals))];
   }
 

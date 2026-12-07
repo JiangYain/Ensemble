@@ -26,7 +26,8 @@ import type {
 } from "@shared/protocol";
 import type { QuestionId } from "@shared/questions";
 import type { ReportDetail, ReportLang, ReportScope } from "@shared/report-options";
-import type { HarnessId, SessionId, SessionSummary } from "@shared/types";
+import type { FastMode, HarnessId, SessionId, SessionSummary } from "@shared/types";
+import type { UpdateTarget, VersionStatus } from "@shared/updates";
 
 /** 服务在返回网页时把访问令牌写进 <meta>；开发服务器下也允许用 ?token= 提供。 */
 function readToken(): string {
@@ -155,23 +156,38 @@ const enc = encodeURIComponent;
  * 下面每个请求属于哪一类，在 api.requests.test.ts 里逐个登记（新增一个请求要在那里选边，不选边那条测试会红）：
  *  · 与旧服务一致：路由与请求体字段旧服务都认得；
  *  · 新路由：旧服务回 404，用户走不到这一步——快照里缺少对应字段（concurrency / profiles / archivedCount）时界面不提供入口，提问则是旧服务根本不会产生；
- *  · 已有路由上的新参数：只有 `sessions` 的 `archived`（旧服务忽略它、回全部会话），所以已归档列表只在快照带 archivedCount 时才会去读。
+ *  · 已有路由上的新参数：`sessions` 的 `archived`（旧服务忽略它、回全部会话），所以已归档列表只在快照带 archivedCount 时才会去读；
+ *    `setAllowedModels` 的 `fastMode`（旧服务连同别的字段一起发时悄悄忽略，单独发时因缺少 allowed 被拒），所以 Fast 的设置只在执行端信息带
+ *    supportsFast / fastMode 时才有入口——旧服务从不产生这两项。
  * 新路由上还有一处静默丢字段：取消归档的 `exact`，只有更早的、已经认得归档却还不认得它的服务才会丢掉它（认得归档的服务才有这条路由）。
  * 后果是撤销时多恢复几个会话，提示里照实写了恢复的个数（见 shared/protocol.ts 的 UnarchiveRequest 与 archive.test.ts），所以没有为它降级。
  */
 export const api = {
+  version: (refresh = false, signal?: AbortSignal) => request<VersionStatus>("GET", refresh ? "/api/version?refresh=1" : "/api/version", undefined, signal),
+  updateVersion: (target: UpdateTarget, version: string, signal?: AbortSignal) => request<VersionStatus>("POST", "/api/version/update", { target, version }, signal),
   state: (signal?: AbortSignal) => request<StateSnapshot>("GET", "/api/state", undefined, signal),
   harnesses: (refresh = false) => request<{ harnesses: StateSnapshot["harnesses"] }>("GET", `/api/harnesses${refresh ? "?refresh=1" : ""}`),
   /**
    * 设置主 Agent 可以选用哪些模型（null 表示不限制）、各模型的推理档位，以及用户指定的默认模型（字符串＝指定，
    * null＝恢复执行端自己的默认，省略＝不改动）。服务端存盘，所有宿主与页面共用。
+   * `fastMode` 是这个执行端的 Fast 默认策略（off＝默认标准、on＝默认 Fast、disabled＝禁止），省略＝不改动；
+   * `allowed` 也可以省略：只改 Fast 时请求体就是单独的 `{ fastMode }`，不会把一份旧的模型名单写回去。
    */
-  setAllowedModels: (harness: HarnessId, allowed: string[] | null, efforts?: Record<string, string[]>, userDefaultModel?: string | null) =>
-    request<SetAllowedModelsResponse>("PUT", `/api/harnesses/${enc(harness)}/models`, {
-      allowed,
+  setAllowedModels: (
+    harness: HarnessId,
+    allowed: string[] | null | undefined,
+    efforts?: Record<string, string[]>,
+    userDefaultModel?: string | null,
+    fastMode?: FastMode,
+  ) => {
+    const body: SetAllowedModelsRequest = {
+      ...(allowed !== undefined ? { allowed } : {}),
       ...(efforts ? { efforts } : {}),
       ...(userDefaultModel !== undefined ? { userDefaultModel } : {}),
-    } satisfies SetAllowedModelsRequest),
+      ...(fastMode !== undefined ? { fastMode } : {}),
+    };
+    return request<SetAllowedModelsResponse>("PUT", `/api/harnesses/${enc(harness)}/models`, body);
+  },
   /**
    * 指定全局并发上限（正整数或 "unlimited"）；null 清掉指定、回到环境变量 / 内置默认。服务端落盘后立即生效，
    * 所有宿主与页面共用；回执是生效后的容量与设置。

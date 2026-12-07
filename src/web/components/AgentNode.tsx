@@ -18,8 +18,8 @@ import { ModelSlot } from "./ModelMark";
 import { isNodeKey, nodeKeyHandler } from "./nodeKeys";
 import { nodeMenuItems } from "./sessionActions";
 
-/** 头部执行端图标的大小（墨迹长边）：与来源卡头部同为 12，同一类头部图标一样大。 */
-const HEAD_MARK = 12;
+/** 13px 的列格。HarnessMark 按每个标的可见边界放置图形，实心的 Codex 在格里约为 12px。 */
+const HEAD_MARK = 13;
 
 type GlyphKind = "done" | "failed" | "cancelled" | "stopped" | "lost";
 
@@ -154,7 +154,7 @@ export const AgentNode = memo(function AgentNode({ summary, engine, morph }: Age
   const family = modelFamily(summary.model);
   // 悬停提示：模拟执行的模型是假的，只说明“这是模拟”，不写那个假模型；否则是模型与推理强度。
   // 头部的名字与正文的头像共用这一句：名字在窄卡上会整块收起，头像始终在场。
-  const modelTip = simulated ? t("run.simulatedTip") : t("node.modelTip", { model, effort: effort ?? t("common.none") });
+  const modelTip = simulated ? t("run.simulatedTip") : t("node.modelTip", { model, effort: effort ?? t("common.none") }) + (summary.fast === true ? "\nFast" : "");
   // 氤氲的起始相位：只由会话标识决定，不随重渲染变化。
   const aura = useMemo(() => auraStyle(summary.id), [summary.id]);
 
@@ -200,11 +200,11 @@ export const AgentNode = memo(function AgentNode({ summary, engine, morph }: Age
       <header className="a-head">
         {/*
           头部是身份：执行端的图标与名字，与来源卡头部是同一套类（.a-mark / .o-label）、同一条列轴——
-          图标格 13×13 起于 x=14，名字起于 x=34；Cursor 发起的 Main Agent 与 Cursor 执行的会话，头部用的是同一枚 Cursor 标。
+          从内边缘量，13×13 的图标格起于 x=14，名字起于 x=34。图形按自身墨迹贴齐正文头像的左缘。
           没有官方标的执行端由 HarnessMark 画中性的烧瓶，名字照写。名字是身份，不收缩：右端的标记与菜单放得下，不需要让位。
         */}
-        <span className="a-mark">
-          <HarnessMark harness={summary.harness} size={HEAD_MARK} variant="bare" />
+        <span className="a-mark" aria-hidden="true">
+          <HarnessMark harness={summary.harness} size={HEAD_MARK} variant="glyph" />
         </span>
         <span className="o-label">{harnessName(summary.harness, t)}</span>
         {/*
@@ -215,15 +215,16 @@ export const AgentNode = memo(function AgentNode({ summary, engine, morph }: Age
         */}
         <span className="a-room">
           <span className="a-model">
-            <span className="a-model-name" data-tip={modelTip}>
+            <span className="a-model-name" data-tip={modelTip} data-localized={simulated || model === t("model.default") || undefined}>
               {simulated ? t("run.simulated") : model}
             </span>
             {!simulated && effortValue ? (
               <span className="a-effort" data-tip={t("info.effort")}>
-                {effortValue}
+                <span>{effortValue}</span>
               </span>
             ) : null}
           </span>
+          {summary.fast === true ? <span className="a-effort" data-tip={modelTip}><span>Fast</span></span> : null}
         </span>
         {summary.attention?.length ? <AttentionFlag items={summary.attention} /> : null}
         {summary.messages.pending > 0 ? (
@@ -253,7 +254,7 @@ export const AgentNode = memo(function AgentNode({ summary, engine, morph }: Age
       </header>
 
       <div className="a-inset">
-        <div className="a-row">
+        <div className="a-row" data-han-title={/^\s*\p{Script=Han}/u.test(summary.title) || undefined}>
           <ModelSlot family={family} simulated={simulated} tip={modelTip} />
           <div className="a-text">
             <div className="a-line">

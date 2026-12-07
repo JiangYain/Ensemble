@@ -142,19 +142,20 @@ describe("Overview · 窗口经过窄外壳再回到宽屏", () => {
   const zoomText = (): string | null | undefined => host.querySelector(".canvas-scale .scale-value")?.textContent;
   const resetButton = (): HTMLButtonElement | null => host.querySelector<HTMLButtonElement>('.canvas-scale button[aria-label="重置节点布局"]');
 
-  it("1440 → 800 → 1440：外壳没换好的那次量取（1328×656）不把页面留在错的排布上，最后与刷新相同，比例尺读数相同，没有重置入口", () => {
+  it("1440 → 800 → 1440：外壳没换好的那次量取（1328×656）不把页面留在错的排布上，最后与刷新相同，比例尺读数相同，重置入口始终在", () => {
     const engine = new SceneEngine();
     const list = sessionsOf(COUNT);
     show(engine, list);
     settle();
     const refreshed = { spots: spots(), zoom: zoomText() };
     expect(refreshed.spots, "前提：刷新得到的就是全新规划").toEqual(freshSpots(list, WIDE));
-    expect(resetButton(), "前提：刚排好没有东西可重排").toBeNull();
+    expect(resetButton(), "前提：刚排好没有东西可重排，“重置节点布局”也常驻比例尺").not.toBeNull();
 
     resizeTo(NARROW);
     settle();
     expect(spots(), "窗口 800：紧凑排布").toEqual(freshSpots(list, NARROW));
     expect(freshSpots(list, STALE), "前提：过渡值排出来的与最终值不同").not.toEqual(freshSpots(list, WIDE));
+    expect(resetButton(), "窗口 800：窄外壳里它也在").not.toBeNull();
 
     resizeTo(STALE);
     tick(16);
@@ -163,7 +164,8 @@ describe("Overview · 窗口经过窄外壳再回到宽屏", () => {
 
     expect(spots()).toEqual(refreshed.spots);
     expect(zoomText()).toBe(refreshed.zoom);
-    expect(resetButton()).toBeNull();
+    expect(resetButton(), "回到宽屏之后它仍在：比例尺不因窗口变化而增减按钮").not.toBeNull();
+    expect(host.querySelectorAll(".canvas-scale button"), "比例尺的结构恒定：缩小、放大、适应画布、重置节点布局").toHaveLength(4);
   });
 
   it("同一个尺寸体系里的窗口变化（拖动窗口、折叠侧栏）：已有的卡一像素不动，不需要等任何时间", () => {

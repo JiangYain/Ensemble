@@ -210,3 +210,60 @@ export function decideModel(info: ModelCatalog, requested: string | undefined, r
   const userPick = requested === undefined && choices.defaultSource === "user";
   return { ok: true, model: pinModel || userPick ? target : requested, ...(effort !== undefined ? { effort } : {}) };
 }
+
+// ───────────────────────── 速度（Fast） ─────────────────────────
+
+/**
+ * Fast 只属于 Codex，且只有目录标了 `supportsFast: true` 的模型支持：`false` 是目录明说不支持，缺省是无从确认，两种拒绝原因分开说。
+ * 策略 `fastMode`（缺省 off）：off 默认标准；on 对支持的模型自动开；disabled 强制标准。显式 `fast: false` 总是标准（覆盖 on）。
+ * 显式 `fast: true` 遇到非 Codex、策略禁用、模型不支持或不明，一律拒绝，不降级。
+ * 判断落在 `decideModel` 同一个 target 上（点名的，或同一份默认规则选出的），不另写一份“默认是谁”。
+ * 结果里的 `fast` 是解析后的请求值：Codex 一定是 true / false（不支持也是 false），其他执行端没有这一项。
+ */
+
+/** 只有 Codex 有 Fast 档；其他执行端不适用（角色回执里也不写 `sources.fast`）。 */
+export function harnessHasFast(harness: string): boolean {
+  return harness === "codex";
+}
+
+type FastGap = "harness" | "model" | "unverified";
+
+/** 这个模型为什么不能用 Fast（undefined＝能用）：不是 Codex / 目录明说不支持 / 无从确认（没有目标、目录里没有它或没给标记）。 */
+function fastGap(info: Pick<HarnessInfo, "id" | "models">, model: string | undefined): FastGap | undefined {
+  if (!harnessHasFast(info.id)) return "harness";
+  const supports = info.models.find((candidate) => candidate.id === model)?.supportsFast;
+  return supports === true ? undefined : supports === false ? "model" : "unverified";
+}
+
+/** 这个点名的模型此刻是否支持 Fast（角色换了模型时，决定它的 fast 能不能带过去）。 */
+export function modelSupportsFast(info: Pick<HarnessInfo, "id" | "models">, model: string): boolean {
+  return fastGap(info, model) === undefined;
+}
+
+export type FastDecision =
+  | { ok: true; fast: boolean | undefined; target: string | undefined }
+  | { ok: false; reason: "fast_disabled"; target: string | undefined }
+  /** `fastModels`：用户开放、且支持 Fast 的模型，拒绝时给出改选的去处。 */
+  | { ok: false; reason: "fast_unsupported"; why: FastGap; target: string | undefined; fastModels: string[] };
+
+/** `decision` 是 `decideModel` 通过的结果；`requested` 是显式传的 `fast`，没传是 undefined，由策略决定。 */
+export function decideFast(
+  info: ModelCatalog & Pick<HarnessInfo, "id" | "fastMode">,
+  decision: Extract<ModelDecision, { ok: true }>,
+  requested: boolean | undefined,
+): FastDecision {
+  const target = decision.model ?? resolveModelChoices(info).defaultModel;
+  const gap = fastGap(info, target);
+  if (requested === true) {
+    // 先看执行端有没有 Fast，再看用户有没有禁用，最后才是这个模型。
+    if (gap === "harness") return { ok: false, reason: "fast_unsupported", why: gap, target, fastModels: [] };
+    if (info.fastMode === "disabled") return { ok: false, reason: "fast_disabled", target };
+    if (gap) {
+      // 联合类型的数组直接 .filter 过不了类型检查：先收成同一种。
+      const open: readonly ModelInfo[] = resolveModelChoices(info).models;
+      return { ok: false, reason: "fast_unsupported", why: gap, target, fastModels: open.filter((model) => model.supportsFast === true).map((model) => model.id) };
+    }
+  }
+  if (!harnessHasFast(info.id)) return { ok: true, fast: undefined, target };
+  return { ok: true, fast: requested ?? (info.fastMode === "on" && gap === undefined), target };
+}

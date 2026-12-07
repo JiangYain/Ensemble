@@ -289,7 +289,8 @@ describe("带 profile 的委派（POST /api/sessions）", () => {
     const response = await delegate(client, { profile: "verify" });
     expect(response.status).toBe(201);
     const body = await client.json<DelegateResponse>(response);
-    expect(body.profile).toEqual({ name: "verify", sources: { harness: "profile", model: "profile", effort: "profile", access: "profile" } });
+    // Codex 有 Fast 档：角色与调用都没写 fast＝跟随用户对这个执行端设的 Fast 策略，回执记 default（不是“角色给的”）。
+    expect(body.profile).toEqual({ name: "verify", sources: { harness: "profile", model: "profile", effort: "profile", access: "profile", fast: "default" } });
     expect(body.summary).toMatchObject({ harness: "codex", model: { requested: "m-big" }, effort: "high", access: "read_only" });
     expect(body.summary).not.toHaveProperty("profile");
   });
@@ -297,6 +298,7 @@ describe("带 profile 的委派（POST /api/sessions）", () => {
   it("名字对大小写宽容；角色只固定了执行端时，其余照现有的默认规则（执行端默认模型，Full Access）", async () => {
     const { client } = await withRoles();
     const body = await client.json<DelegateResponse>(await delegate(client, { profile: "SCOUT" }));
+    // pi 没有 Fast 档：回执里不写 fast 这一项（只有 Codex 记；上面 Codex 的回执多一项 fast: "default"）。
     expect(body.profile).toEqual({ name: "scout", sources: { harness: "profile", model: "default", effort: "default", access: "default" } });
     expect(body.summary).toMatchObject({ harness: "pi", access: "full" });
   });

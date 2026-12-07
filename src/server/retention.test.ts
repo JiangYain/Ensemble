@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { RetentionSettings } from "@shared/protocol";
+import { seedReadyUnconfirmed } from "./archive.fixtures";
 import { DAY, lazyHub, NOW, seed, SpyStore, type Clock, type SessionFixture } from "./history-fixtures";
 import { silentLogger } from "./logger";
 import { RetentionSweeper } from "./retention";
@@ -17,16 +18,23 @@ const FIXTURES: SessionFixture[] = [
   { id: "fam_new_kid", parent: "fam_new", at: ago(1) },
 ];
 
-async function setup(settings: RetentionSettings, fixtures: readonly SessionFixture[] = FIXTURES, options: { batchSize?: number } = {}) {
+/** `extra`：夹具之外还要写进存储的会话（history-fixtures 没有的形状，例如待命且有消息没被确认）。 */
+async function setup(
+  settings: RetentionSettings,
+  fixtures: readonly SessionFixture[] = FIXTURES,
+  options: { batchSize?: number; extra?: (store: SpyStore) => Promise<void> } = {},
+) {
+  const { extra, ...sweeperOptions } = options;
   const store = new SpyStore();
   await seed(store, fixtures);
+  await extra?.(store);
   const clock: Clock = { now: NOW };
   const hub = lazyHub(store, clock);
   await hub.load();
   store.loads.length = 0;
   store.logReads.length = 0;
   const current = { value: settings };
-  const sweeper = new RetentionSweeper({ hub, log: silentLogger, settings: () => current.value, now: () => clock.now, ...options });
+  const sweeper = new RetentionSweeper({ hub, log: silentLogger, settings: () => current.value, now: () => clock.now, ...sweeperOptions });
   return { store, hub, clock, sweeper, current };
 }
 
@@ -75,6 +83,61 @@ describe("RetentionSweeper", () => {
     // 按最后活动排：fam_new（1 天前）、recent（2 天前）留下；solo、p 树被归档；busy_old 排在最后但还在跑，不动。
     expect(archivedIds(hub)).toEqual(["c", "p", "solo"]);
     expect(result.archived).toBe(3);
+  });
+
+  it("archives standby (ready) sessions like finished ones: a quiet old tree goes whether its members are finished or on standby, as the retention policy", async () => {
+    const fixtures: SessionFixture[] = [
+      { id: "idle_old", ending: "ready", at: ago(60) },
+      { id: "idle_old_kid", parent: "idle_old", at: ago(59) },
+      { id: "mixed", at: ago(50) },
+      { id: "mixed_idle", parent: "mixed", ending: "ready", at: ago(49) },
+      { id: "idle_recent", ending: "ready", at: ago(2) },
+    ];
+    const { hub, sweeper } = await setup({ keepDays: 30, keepCount: null }, fixtures);
+
+    const result = await sweeper.sweep();
+
+    // 两棵老树各两个会话；只有两天的待命会话不够旧。归档不改变会话：它仍是待命。
+    expect(result.archived).toBe(4);
+    expect(archivedIds(hub)).toEqual(["idle_old", "idle_old_kid", "mixed", "mixed_idle"]);
+    for (const id of ["idle_old", "idle_old_kid", "mixed", "mixed_idle"]) expect(hub.archiveOf(id), id).toMatchObject({ by: "retention" });
+    expect(hub.archiveOf("idle_recent")).toBeUndefined();
+    expect(hub.summary("idle_old")).toMatchObject({ phase: "ready", archivedBy: "retention" });
+  });
+
+  it("keepCount counts standby sessions as trees like any other and archives the ones beyond the most recent M", async () => {
+    const fixtures: SessionFixture[] = [
+      { id: "s1", ending: "ready", at: ago(5) },
+      { id: "s2", at: ago(10) },
+      { id: "s3", ending: "ready", at: ago(20) },
+      { id: "s4", ending: "ready", at: ago(30) },
+    ];
+    const { hub, sweeper } = await setup({ keepDays: null, keepCount: 2 }, fixtures);
+
+    const result = await sweeper.sweep();
+
+    expect(result.archived).toBe(2);
+    expect(archivedIds(hub)).toEqual(["s3", "s4"]);
+  });
+
+  it("never archives a standby session whose message is unconfirmed, however old; with keepCount it still holds a place", async () => {
+    const fixtures: SessionFixture[] = [
+      { id: "recent", at: ago(2) },
+      { id: "plain_idle", ending: "ready", at: ago(40) },
+      { id: "old_done", at: ago(50) },
+    ];
+    const extra = (store: SpyStore): Promise<void> => seedReadyUnconfirmed(store, "held", { at: ago(30) });
+
+    const byAge = await setup({ keepDays: 7, keepCount: null }, fixtures, { extra });
+    await byAge.sweeper.sweep();
+    expect(archivedIds(byAge.hub)).toEqual(["old_done", "plain_idle"]);
+    expect(byAge.hub.archiveOf("held")).toBeUndefined();
+
+    // 按最后活动由近到远：recent、held、plain_idle、old_done；保留 3 棵时 held 占第二个名额（虽然永远不归档），所以只有 old_done 被归档。
+    const byCount = await setup({ keepDays: null, keepCount: 3 }, fixtures, { extra });
+    await byCount.sweeper.sweep();
+    expect(archivedIds(byCount.hub)).toEqual(["old_done"]);
+    expect(byCount.hub.archiveOf("held")).toBeUndefined();
   });
 
   it("applies both limits together", async () => {

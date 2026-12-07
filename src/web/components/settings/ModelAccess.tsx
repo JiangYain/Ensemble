@@ -2,7 +2,7 @@ import { useId, useState, type ReactNode } from "react";
 import { catalogDefaultModel, effortRule, effortsAllowed, resolveModelChoices } from "@shared/models";
 import type { HarnessInfo, ModelInfo } from "@shared/types";
 import { store } from "../../lib/app";
-import { changeEffortCheck, changeModelChecks, chooseDefaultModel, clearEffortLimit, defaultSelection, effortSelection, modelSelection, modelSettingsMessage, saveModelSelection, staleDefaultMessage } from "../../lib/model-settings";
+import { changeEffortCheck, changeModelChecks, chooseDefaultModel, clearEffortLimit, defaultSelection, effortSelection, modelSelection, modelSettingsMessage, modelsEdited, saveModelSelection, staleDefaultMessage } from "../../lib/model-settings";
 import { modelFamily } from "../../lib/modelFamily";
 import { useStore } from "../../lib/store";
 import { useT } from "../../lib/useT";
@@ -16,6 +16,36 @@ import { moveFocus } from "./keys";
 const FILTER_FROM = 8;
 
 const familyOf = (model: ModelInfo) => modelFamily({ resolved: model.id, label: model.label });
+
+function ModelList({ models, selection, marked, children }: {
+  models: readonly ModelInfo[];
+  selection: readonly string[] | null;
+  marked: boolean;
+  children: (model: ModelInfo) => ReactNode;
+}): ReactNode {
+  const t = useT();
+  // 列表每次展开时挂载。固定这次展开的优先组，让用户连续勾选时各行留在原位。
+  const [checkedAtOpen] = useState(() => new Set(selection));
+  if (models.length === 0) return <p className="muted mcfg-empty">{t("harness.modelNoMatch")}</p>;
+
+  const ordered = [
+    ...models.filter((model) => checkedAtOpen.has(model.id)),
+    ...models.filter((model) => !checkedAtOpen.has(model.id)),
+  ];
+  return (
+    <ul
+      className="mlist"
+      data-scroll
+      data-marked={marked ? "" : undefined}
+      onKeyDown={(event) => {
+        if (!(event.target as HTMLElement).classList.contains("mrow-input")) return;
+        moveFocus(event, [...event.currentTarget.querySelectorAll<HTMLElement>(".mrow-input")], { axis: "vertical" });
+      }}
+    >
+      {ordered.map(children)}
+    </ul>
+  );
+}
 
 /**
  * 一个执行端里“允许主 Agent 选用的模型”：勾选列表、筛选、全选 / 全不选、推理强度，以及默认模型。
@@ -35,7 +65,8 @@ export function ModelAccess({ info }: { info: HarnessInfo }): ReactNode {
   const selection = modelSelection(info, pending);
   const savedEfforts = effortSelection(info, pending);
   const userDefault = defaultSelection(info, pending);
-  const issue = pending === undefined ? info.modelSettingsIssue : undefined;
+  // 用户一开始改模型（名单、档位、默认模型），那份损坏的说明就让位：重新保存就是修复。只改了 Fast 的不算，它没碰这份名单。
+  const issue = modelsEdited(pending) ? undefined : info.modelSettingsIssue;
 
   if (catalog.length === 0 || issue === "unreadable_file") {
     return (
@@ -148,112 +179,105 @@ export function ModelAccess({ info }: { info: HarnessInfo }): ReactNode {
         </span>
       ) : null}
 
-      {shown.length === 0 ? (
-        <p className="muted mcfg-empty">{t("harness.modelNoMatch")}</p>
-      ) : (
-        // 上下键在勾选框之间走（Tab 仍是逐个走：展开钮也在其中）：模型几十个时不必一路 Tab 过去。
-        <ul
-          className="mlist"
-          data-scroll
-          data-marked={marked ? "" : undefined}
-          onKeyDown={(event) => {
-            if (!(event.target as HTMLElement).classList.contains("mrow-input")) return;
-            moveFocus(event, [...event.currentTarget.querySelectorAll<HTMLElement>(".mrow-input")], { axis: "vertical" });
-          }}
-        >
-          {shown.map((model) => {
-            const on = wanted.has(model.id);
-            const family = familyOf(model);
-            // 只有开放了的、并且执行端真的报告了档位的模型才有推理强度区；没有档位就不生成控件。
-            const levels = model.efforts ?? [];
-            const configurable = on && levels.length > 0;
-            const rule = effortRule(savedEfforts, model.id);
-            const allowedLevels = configurable ? effortsAllowed(levels, rule) : [];
-            const open = configurable && expanded.has(model.id);
-            const region = `${regionPrefix}-${catalog.indexOf(model)}`;
-            return (
-              <li key={model.id} className="mitem" data-open={open ? "" : undefined}>
-                <div className="mline">
-                  <label className="mrow" data-on={on ? "" : undefined}>
-                    <input type="checkbox" className="mrow-input" checked={on} onChange={(event) => check([model.id], event.currentTarget.checked)} />
-                    <span className="mrow-box" aria-hidden="true">
-                      <Icon name="check" size={12} strokeWidth={3} />
-                    </span>
-                    {marked ? family ? <ModelMark family={family} size={14} /> : <Icon name="sparkle" size={14} strokeWidth={1.9} className="model-glyph" /> : null}
-                    <span className="mrow-name" data-tip={model.id === model.label ? undefined : `${model.label}\n${model.id}`}>
-                      {model.label}
-                    </span>
-                    {model.id === (picked ?? preferred) ? (
-                      <Chip tone="teal" tip={model.id === picked ? t("harness.defaultPicked") : undefined}>{t("harness.default")}</Chip>
-                    ) : picked !== undefined && model.id === preferred ? (
-                      <Chip tone="neutral" tip={t("harness.defaultOwnTip")}>{t("harness.defaultOwn")}</Chip>
-                    ) : null}
+      <ModelList models={shown} selection={selection} marked={marked}>
+        {(model) => {
+          const on = wanted.has(model.id);
+          const family = familyOf(model);
+          // 只有开放了的、并且执行端真的报告了档位的模型才有推理强度区；没有档位就不生成控件。
+          const levels = model.efforts ?? [];
+          const configurable = on && levels.length > 0;
+          const rule = effortRule(savedEfforts, model.id);
+          const allowedLevels = configurable ? effortsAllowed(levels, rule) : [];
+          const open = configurable && expanded.has(model.id);
+          const region = `${regionPrefix}-${catalog.indexOf(model)}`;
+          return (
+            <li key={model.id} className="mitem" data-open={open ? "" : undefined}>
+              <div className="mline">
+                <label className="mrow" data-on={on ? "" : undefined}>
+                  <input type="checkbox" className="mrow-input" checked={on} onChange={(event) => check([model.id], event.currentTarget.checked)} />
+                  <span className="mrow-box" aria-hidden="true">
+                    <Icon name="check" size={12} strokeWidth={3} />
+                  </span>
+                  {marked ? family ? <ModelMark family={family} size={14} /> : <Icon name="sparkle" size={14} strokeWidth={1.9} className="model-glyph" /> : null}
+                  <span className="mrow-name" data-tip={model.id === model.label ? undefined : `${model.label}\n${model.id}`}>
+                    {model.label}
+                  </span>
+                  {model.id === (picked ?? preferred) ? (
+                    <Chip tone="teal" tip={model.id === picked ? t("harness.defaultPicked") : undefined}>{t("harness.default")}</Chip>
+                  ) : picked !== undefined && model.id === preferred ? (
+                    <Chip tone="neutral" tip={t("harness.defaultOwnTip")}>{t("harness.defaultOwn")}</Chip>
+                  ) : null}
+                  {/* 执行端自己报告支持 Fast 的模型：只是一枚浅灰的标，不是设置；Fast 的默认策略在下面的 Fast 分区里。执行端给了说明就原样放进提示。 */}
+                  {model.supportsFast === true ? (
+                    <Chip tone="neutral" tip={model.fastDescription ? `${t("harness.fastModelTip")}\n${model.fastDescription}` : t("harness.fastModelTip")}>
+                      {t("harness.fast")}
+                    </Chip>
+                  ) : null}
+                </label>
+                {configurable ? (
+                  <button
+                    type="button"
+                    className="mrow-more"
+                    data-state={allowedLevels.length === 0 ? "empty" : rule !== undefined ? "limited" : undefined}
+                    aria-expanded={open}
+                    aria-controls={region}
+                    aria-label={t("harness.effortsToggle", { name: model.label, n: allowedLevels.length, total: levels.length })}
+                    onClick={() => toggleRegion(model.id)}
+                  >
+                    <span>{t("harness.effortShort")}</span>
+                    <span className="num">{allowedLevels.length}/{levels.length}</span>
+                    <Icon name="chevronDown" size={12} strokeWidth={2} className="mrow-more-chevron" />
+                  </button>
+                ) : null}
+                {on ? (
+                  // 单选的“默认”：同一个 name 的原生单选组，方向键切换并选中，Tab 只停一次。没开放的模型不能当默认，只留空位，列不会错位。
+                  <label className="mpick" data-tip={t(picked === model.id ? "harness.defaultPicked" : "harness.defaultPickTip")}>
+                    <input
+                      type="radio"
+                      className="mpick-input"
+                      name={pickName}
+                      checked={picked === model.id}
+                      aria-label={t("harness.defaultPick", { name: model.label })}
+                      onChange={() => pick(model.id)}
+                    />
+                    <span className="mpick-dot" aria-hidden="true" />
                   </label>
-                  {configurable ? (
-                    <button
-                      type="button"
-                      className="mrow-more"
-                      data-state={allowedLevels.length === 0 ? "empty" : rule !== undefined ? "limited" : undefined}
-                      aria-expanded={open}
-                      aria-controls={region}
-                      aria-label={t("harness.effortsToggle", { name: model.label, n: allowedLevels.length, total: levels.length })}
-                      onClick={() => toggleRegion(model.id)}
-                    >
-                      <span>{t("harness.effortShort")}</span>
-                      <span className="num">{allowedLevels.length}/{levels.length}</span>
-                      <Icon name="chevronDown" size={12} strokeWidth={2} className="mrow-more-chevron" />
+                ) : (
+                  <span className="mpick" data-void="" aria-hidden="true" />
+                )}
+              </div>
+              {open ? (
+                <div className="mefforts" id={region} role="group" aria-label={t("harness.effortsGroup", { name: model.label })}>
+                  {levels.map((level) => {
+                    const checked = allowedLevels.includes(level);
+                    // 最后一档不能取消：不禁用，保持可聚焦，只是不响应（aria-disabled）。
+                    const last = checked && allowedLevels.length === 1;
+                    return (
+                      <label key={level} className="echip" data-on={checked ? "" : undefined} data-last={last ? "" : undefined} data-tip={last ? t("harness.effortLast") : undefined}>
+                        <input
+                          type="checkbox"
+                          className="echip-input"
+                          checked={checked}
+                          aria-disabled={last || undefined}
+                          onChange={(event) => {
+                            if (!last) changeEffortCheck(info.id, model.id, level, event.currentTarget.checked);
+                          }}
+                        />
+                        <span className="echip-text mono">{level}</span>
+                      </label>
+                    );
+                  })}
+                  {rule !== undefined ? (
+                    <button type="button" className="link-btn" onClick={() => clearEffortLimit(info.id, model.id)}>
+                      {t("harness.effortUnlimited")}
                     </button>
                   ) : null}
-                  {on ? (
-                    // 单选的“默认”：同一个 name 的原生单选组，方向键切换并选中，Tab 只停一次。没开放的模型不能当默认，只留空位，列不会错位。
-                    <label className="mpick" data-tip={t(picked === model.id ? "harness.defaultPicked" : "harness.defaultPickTip")}>
-                      <input
-                        type="radio"
-                        className="mpick-input"
-                        name={pickName}
-                        checked={picked === model.id}
-                        aria-label={t("harness.defaultPick", { name: model.label })}
-                        onChange={() => pick(model.id)}
-                      />
-                      <span className="mpick-dot" aria-hidden="true" />
-                    </label>
-                  ) : (
-                    <span className="mpick" data-void="" aria-hidden="true" />
-                  )}
                 </div>
-                {open ? (
-                  <div className="mefforts" id={region} role="group" aria-label={t("harness.effortsGroup", { name: model.label })}>
-                    {levels.map((level) => {
-                      const checked = allowedLevels.includes(level);
-                      // 最后一档不能取消：不禁用，保持可聚焦，只是不响应（aria-disabled）。
-                      const last = checked && allowedLevels.length === 1;
-                      return (
-                        <label key={level} className="echip" data-on={checked ? "" : undefined} data-last={last ? "" : undefined} data-tip={last ? t("harness.effortLast") : undefined}>
-                          <input
-                            type="checkbox"
-                            className="echip-input"
-                            checked={checked}
-                            aria-disabled={last || undefined}
-                            onChange={(event) => {
-                              if (!last) changeEffortCheck(info.id, model.id, level, event.currentTarget.checked);
-                            }}
-                          />
-                          <span className="echip-text mono">{level}</span>
-                        </label>
-                      );
-                    })}
-                    {rule !== undefined ? (
-                      <button type="button" className="link-btn" onClick={() => clearEffortLimit(info.id, model.id)}>
-                        {t("harness.effortUnlimited")}
-                      </button>
-                    ) : null}
-                  </div>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
-      )}
+              ) : null}
+            </li>
+          );
+        }}
+      </ModelList>
 
       {choices.kind === "empty" || issue ? (
         <div className="field-note field-note--amber" role="status">

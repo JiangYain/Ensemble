@@ -1,7 +1,7 @@
 {
   "cases": {
     "7 个单卡 · 桌面 · 默认缩放上限": {
-      "hash": "2ba4b7c4beadc3f52fcaf03228c9533e436aa5c7aab042cef6cee29cb6cd9d6d",
+      "hash": "fbc66db3ae8be7acb4736d562b943e10d6b4ce8d764107b201ad51b6001afc81",
       "nodes": 8,
       "edges": 7,
       "bounds": {
@@ -14,7 +14,7 @@
       "fitAll": false
     },
     "7 个单卡 · 桌面 · 缩放上限 0.5": {
-      "hash": "2ba4b7c4beadc3f52fcaf03228c9533e436aa5c7aab042cef6cee29cb6cd9d6d",
+      "hash": "fbc66db3ae8be7acb4736d562b943e10d6b4ce8d764107b201ad51b6001afc81",
       "nodes": 8,
       "edges": 7,
       "bounds": {
@@ -27,7 +27,7 @@
       "fitAll": false
     },
     "7 个单卡 · 桌面 · 缩放上限 1.6": {
-      "hash": "2ba4b7c4beadc3f52fcaf03228c9533e436aa5c7aab042cef6cee29cb6cd9d6d",
+      "hash": "fbc66db3ae8be7acb4736d562b943e10d6b4ce8d764107b201ad51b6001afc81",
       "nodes": 8,
       "edges": 7,
       "bounds": {
@@ -40,7 +40,7 @@
       "fitAll": false
     },
     "7 个单卡 · 宽屏 · 画 Folder 与 Git 卡": {
-      "hash": "2ba4b7c4beadc3f52fcaf03228c9533e436aa5c7aab042cef6cee29cb6cd9d6d",
+      "hash": "fbc66db3ae8be7acb4736d562b943e10d6b4ce8d764107b201ad51b6001afc81",
       "nodes": 8,
       "edges": 7,
       "bounds": {
@@ -53,14 +53,14 @@
       "fitAll": false
     },
     "7 个单卡 · 窄区域（紧凑模式）": {
-      "hash": "2fdc836b3e4262ac82d1d9c2b698ab3f46b98a202be44fb1baeeac2ee93b7ca2",
+      "hash": "660047b1c1856bf9312098bfe8a54855168bc243aeee9f0bff59b9c90d60cac6",
       "nodes": 8,
       "edges": 7,
       "bounds": {
         "x": 0,
         "y": 0,
         "w": 440,
-        "h": 624
+        "h": 880
       },
       "grid": true,
       "fitAll": true
@@ -79,7 +79,7 @@
       "fitAll": false
     },
     "7 个单卡 · 窗口很矮": {
-      "hash": "a92f56cda4c6b0aa0cb4f187afe18360de4364c12fdc796e11ff7978fba67813",
+      "hash": "30223e9245e9b45eb3547b9a4767a1891cea9f745cd51e02c32dfe0f283d5503",
       "nodes": 8,
       "edges": 7,
       "bounds": {
@@ -105,7 +105,7 @@
       "fitAll": false
     },
     "24 个单卡 · 桌面 · 默认缩放上限": {
-      "hash": "4cd699aceabd11387f9b818e02f5812a575fe2da2e60d973a2aaffe640ee9eed",
+      "hash": "50cee4fda8122379cb54fcd47c2b773eba76263965fc91747ecb022772b06ad4",
       "nodes": 25,
       "edges": 24,
       "bounds": {
@@ -118,7 +118,7 @@
       "fitAll": true
     },
     "24 个单卡 · 桌面 · 缩放上限 0.5": {
-      "hash": "4cd699aceabd11387f9b818e02f5812a575fe2da2e60d973a2aaffe640ee9eed",
+      "hash": "50cee4fda8122379cb54fcd47c2b773eba76263965fc91747ecb022772b06ad4",
       "nodes": 25,
       "edges": 24,
       "bounds": {
@@ -131,7 +131,7 @@
       "fitAll": true
     },
     "24 个单卡 · 桌面 · 缩放上限 1.6": {
-      "hash": "4cd699aceabd11387f9b818e02f5812a575fe2da2e60d973a2aaffe640ee9eed",
+      "hash": "50cee4fda8122379cb54fcd47c2b773eba76263965fc91747ecb022772b06ad4",
       "nodes": 25,
       "edges": 24,
       "bounds": {
@@ -144,7 +144,7 @@
       "fitAll": true
     },
     "24 个单卡 · 宽屏 · 画 Folder 与 Git 卡": {
-      "hash": "1d0a8d428145df49769285b839510c753e07f351348c5aa6c0ef6ee592b12676",
+      "hash": "69996288245ccea8be432216e4f471443651b125224d4590c5e2333efe5ef73a",
       "nodes": 25,
       "edges": 24,
       "bounds": {
@@ -157,14 +157,14 @@
       "fitAll": false
     },
     "24 个单卡 · 窄区域（紧凑模式）": {
-      "hash": "2216b793ce00360d18bf483852b046a27b4b6d3fbae6e499083430823f264bcc",
+      "hash": "b12d8d50e3f0517c82da5daba9838d92cbdf37c339e1f8d8f8ffbeddfb8729ca",
       "nodes": 25,
       "edges": 24,
       "bounds": {
         "x": 0,
         "y": 0,
         "w": 672,
-        "h": 1136
+        "h": 1520
       },
       "grid": true,
       "fitAll": true
@@ -183,7 +183,7 @@
       "fitAll": false
     },
     "24 个单卡 · 窗口很矮": {
-      "hash": "f30118f5eb8313837c57e2386064155d733ae58c3579c42aa96dcae7bd6d5599",
+      "hash": "c2563b28fa9c00e9b9925407b59fe43249fe58ef0ae8b3d2d54adbd74a824280",
       "nodes": 25,
       "edges": 24,
       "bounds": {
@@ -196,20 +196,20 @@
       "fitAll": true
     },
     "24 个单卡 · 竖屏的窄窗口": {
-      "hash": "4868eefe4b2d046a48dd140f81454f366435dec2b29c5dbfac103a6caf2d3394",
+      "hash": "03d7a21300f19fb9cf6a8548fef857eac7000737761b0a1d58438bcda1c583aa",
       "nodes": 25,
       "edges": 24,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 808,
-        "h": 1200
+        "w": 1088,
+        "h": 1064
       },
       "grid": true,
       "fitAll": true
     },
     "单卡加一棵深浅不一的子树 · 桌面 · 默认缩放上限": {
-      "hash": "07cabc03a6d84aa494d0ce522cb1f5498e903f84eaafeadce6fc0ff903ede5c8",
+      "hash": "ffe6dca00b1d574b0d78e56c7e40a1e39319799d6c9bd131a24d89f3b09c0e0b",
       "nodes": 28,
       "edges": 27,
       "bounds": {
@@ -222,7 +222,7 @@
       "fitAll": true
     },
     "单卡加一棵深浅不一的子树 · 桌面 · 缩放上限 0.5": {
-      "hash": "07cabc03a6d84aa494d0ce522cb1f5498e903f84eaafeadce6fc0ff903ede5c8",
+      "hash": "ffe6dca00b1d574b0d78e56c7e40a1e39319799d6c9bd131a24d89f3b09c0e0b",
       "nodes": 28,
       "edges": 27,
       "bounds": {
@@ -235,7 +235,7 @@
       "fitAll": true
     },
     "单卡加一棵深浅不一的子树 · 桌面 · 缩放上限 1.6": {
-      "hash": "07cabc03a6d84aa494d0ce522cb1f5498e903f84eaafeadce6fc0ff903ede5c8",
+      "hash": "ffe6dca00b1d574b0d78e56c7e40a1e39319799d6c9bd131a24d89f3b09c0e0b",
       "nodes": 28,
       "edges": 27,
       "bounds": {
@@ -248,7 +248,7 @@
       "fitAll": true
     },
     "单卡加一棵深浅不一的子树 · 宽屏 · 画 Folder 与 Git 卡": {
-      "hash": "5eeed0f5ee8a0a30dfece40e08946e1c53e58ababb652a9e1cd71cd8477e00ab",
+      "hash": "7c300dde0c7f84df9a27c79683b4e8e5c23697665fac37bafca1bb2f97467c40",
       "nodes": 28,
       "edges": 27,
       "bounds": {
@@ -261,14 +261,14 @@
       "fitAll": false
     },
     "单卡加一棵深浅不一的子树 · 窄区域（紧凑模式）": {
-      "hash": "a08f318861a772fd3a480dfa6bea0995bcfd8cecc439dcfbe62b754905f91804",
+      "hash": "bca584d5517fa5f1219ae904ec6d12ed71b7797b58ede67eb84442a13ded03a2",
       "nodes": 28,
       "edges": 27,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 904,
-        "h": 1136
+        "w": 1136,
+        "h": 1008
       },
       "grid": true,
       "fitAll": true
@@ -287,7 +287,7 @@
       "fitAll": false
     },
     "单卡加一棵深浅不一的子树 · 窗口很矮": {
-      "hash": "475db2a8929b79865cc7936f23ca856c43fecc5dbd2d90cd7b7aa7ac517f9264",
+      "hash": "0ee8c0b7abaf0c50d80838d2aea8ed6fd151048fe6baec7c19559a279edc28ec",
       "nodes": 28,
       "edges": 27,
       "bounds": {
@@ -300,20 +300,20 @@
       "fitAll": true
     },
     "单卡加一棵深浅不一的子树 · 竖屏的窄窗口": {
-      "hash": "613f13aaf32e422ddd283b07681bd7a04b40393e57228bcee73370249513fc97",
+      "hash": "0828430eada7ffd0d37e574781997fc44ec6899f50e7da90bea526ed34edf103",
       "nodes": 28,
       "edges": 27,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 1088,
-        "h": 1200
+        "w": 1368,
+        "h": 1064
       },
       "grid": true,
       "fitAll": true
     },
     "只有子树 · 桌面 · 默认缩放上限": {
-      "hash": "ce26e5c1f44417a8eb7268ee27823e29ac415435136907ec6731c7e9308c4bec",
+      "hash": "68f489b6d54a2f3b23a7268ac09ba728afb23d746a32a1c5f738e876624258bb",
       "nodes": 29,
       "edges": 28,
       "bounds": {
@@ -326,7 +326,7 @@
       "fitAll": true
     },
     "只有子树 · 桌面 · 缩放上限 0.5": {
-      "hash": "ce26e5c1f44417a8eb7268ee27823e29ac415435136907ec6731c7e9308c4bec",
+      "hash": "68f489b6d54a2f3b23a7268ac09ba728afb23d746a32a1c5f738e876624258bb",
       "nodes": 29,
       "edges": 28,
       "bounds": {
@@ -339,7 +339,7 @@
       "fitAll": true
     },
     "只有子树 · 桌面 · 缩放上限 1.6": {
-      "hash": "ce26e5c1f44417a8eb7268ee27823e29ac415435136907ec6731c7e9308c4bec",
+      "hash": "68f489b6d54a2f3b23a7268ac09ba728afb23d746a32a1c5f738e876624258bb",
       "nodes": 29,
       "edges": 28,
       "bounds": {
@@ -352,7 +352,7 @@
       "fitAll": true
     },
     "只有子树 · 宽屏 · 画 Folder 与 Git 卡": {
-      "hash": "ce26e5c1f44417a8eb7268ee27823e29ac415435136907ec6731c7e9308c4bec",
+      "hash": "68f489b6d54a2f3b23a7268ac09ba728afb23d746a32a1c5f738e876624258bb",
       "nodes": 29,
       "edges": 28,
       "bounds": {
@@ -365,14 +365,14 @@
       "fitAll": true
     },
     "只有子树 · 窄区域（紧凑模式）": {
-      "hash": "28aa36f91c53fd34b019255e67a1b8c6aca527547983e541d370ca1fef7cc34b",
+      "hash": "73574a7963fa5c5769adb216cf8e48dc7608df76dc70188b7da74bb83cf0320d",
       "nodes": 29,
       "edges": 28,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 904,
-        "h": 1648
+        "w": 1136,
+        "h": 1520
       },
       "grid": true,
       "fitAll": true
@@ -391,33 +391,33 @@
       "fitAll": false
     },
     "只有子树 · 窗口很矮": {
-      "hash": "b40785984b872f4aea483fac9b0126bf6ba05f369bfcb73050ec79cceb0534bb",
+      "hash": "bce654d6ff41bdf4b7b6115725de5b23f6f1e37324023af5d7308ee2bc2bc868",
       "nodes": 29,
       "edges": 28,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 2768,
-        "h": 656
+        "w": 3048,
+        "h": 520
       },
       "grid": true,
       "fitAll": true
     },
     "只有子树 · 竖屏的窄窗口": {
-      "hash": "0ac12f94da7447b64acf11cc338989d69fefd76292cb45c4dda7cd052487e4f8",
+      "hash": "6b93a8bdd27d2fb4e751fff6bf67714dd76a39348f527f6b6c59db4afcd0eaaa",
       "nodes": 29,
       "edges": 28,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 1088,
-        "h": 1744
+        "w": 1368,
+        "h": 1608
       },
       "grid": true,
       "fitAll": true
     },
     "一棵很高的子树 · 桌面 · 默认缩放上限": {
-      "hash": "d6b28e4d658aa8fcd26d3b5910ccc54341096fd9ab6d61df980a098d49f712de",
+      "hash": "6f2ad96b7931397e8d209630e412d3d72cf13187f6f9e7a25a32f43597784e74",
       "nodes": 12,
       "edges": 11,
       "bounds": {
@@ -430,7 +430,7 @@
       "fitAll": true
     },
     "一棵很高的子树 · 桌面 · 缩放上限 0.5": {
-      "hash": "d6b28e4d658aa8fcd26d3b5910ccc54341096fd9ab6d61df980a098d49f712de",
+      "hash": "6f2ad96b7931397e8d209630e412d3d72cf13187f6f9e7a25a32f43597784e74",
       "nodes": 12,
       "edges": 11,
       "bounds": {
@@ -443,7 +443,7 @@
       "fitAll": true
     },
     "一棵很高的子树 · 桌面 · 缩放上限 1.6": {
-      "hash": "d6b28e4d658aa8fcd26d3b5910ccc54341096fd9ab6d61df980a098d49f712de",
+      "hash": "6f2ad96b7931397e8d209630e412d3d72cf13187f6f9e7a25a32f43597784e74",
       "nodes": 12,
       "edges": 11,
       "bounds": {
@@ -456,7 +456,7 @@
       "fitAll": true
     },
     "一棵很高的子树 · 宽屏 · 画 Folder 与 Git 卡": {
-      "hash": "e29705e5deb7e1852cee280358a37c9e7e828d43f493401f8601d704cad1c06d",
+      "hash": "6434cf1021418edcab73604133f462a78badfbb825caef91637340653c57c337",
       "nodes": 12,
       "edges": 11,
       "bounds": {
@@ -469,14 +469,14 @@
       "fitAll": false
     },
     "一棵很高的子树 · 窄区域（紧凑模式）": {
-      "hash": "ba0fb177095631b5bbbf5238bcad3cb8a2fca8b1edbb085e0bfa77442df3f365",
+      "hash": "e3bfb1f1766a821191a26c33164a82b95b28d72475913adcfc5b6281feca7d76",
       "nodes": 12,
       "edges": 11,
       "bounds": {
         "x": 0,
         "y": 0,
         "w": 672,
-        "h": 752
+        "h": 1264
       },
       "grid": true,
       "fitAll": true
@@ -495,7 +495,7 @@
       "fitAll": false
     },
     "一棵很高的子树 · 窗口很矮": {
-      "hash": "43c5a0703afbd60047db4b295c6b35796df87055238935eed992b1cfc61df498",
+      "hash": "ac3c7fbffc56950183a69588505b25cac6d6cc78d5e01f5afb2d01c876fab242",
       "nodes": 12,
       "edges": 11,
       "bounds": {
@@ -508,20 +508,20 @@
       "fitAll": true
     },
     "一棵很高的子树 · 竖屏的窄窗口": {
-      "hash": "fe4ab27dee4a4e568c6f51e9799d7ca23cdb937a02b31ca27519ef6c2beece41",
+      "hash": "46109e8b5df966950fe2a0a66b507d31804cf9416350d22319ec775639c0db4e",
       "nodes": 12,
       "edges": 11,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 808,
-        "h": 792
+        "w": 892,
+        "h": 1336
       },
-      "grid": true,
+      "grid": false,
       "fitAll": true
     },
     "三个来源各 10 个单卡 · 桌面 · 默认缩放上限": {
-      "hash": "c72b75b1333075f4cf4572131faec5c4dd0c0a09a90bae5a935032c4595c4fe9",
+      "hash": "52bce44a6ca3618400cdb0bd362a39bcf54267c5aa6370bfa84143700612a7e8",
       "nodes": 33,
       "edges": 30,
       "bounds": {
@@ -534,7 +534,7 @@
       "fitAll": true
     },
     "三个来源各 10 个单卡 · 桌面 · 缩放上限 0.5": {
-      "hash": "c72b75b1333075f4cf4572131faec5c4dd0c0a09a90bae5a935032c4595c4fe9",
+      "hash": "52bce44a6ca3618400cdb0bd362a39bcf54267c5aa6370bfa84143700612a7e8",
       "nodes": 33,
       "edges": 30,
       "bounds": {
@@ -547,7 +547,7 @@
       "fitAll": true
     },
     "三个来源各 10 个单卡 · 桌面 · 缩放上限 1.6": {
-      "hash": "c72b75b1333075f4cf4572131faec5c4dd0c0a09a90bae5a935032c4595c4fe9",
+      "hash": "52bce44a6ca3618400cdb0bd362a39bcf54267c5aa6370bfa84143700612a7e8",
       "nodes": 33,
       "edges": 30,
       "bounds": {
@@ -560,7 +560,7 @@
       "fitAll": true
     },
     "三个来源各 10 个单卡 · 宽屏 · 画 Folder 与 Git 卡": {
-      "hash": "edc30764a96d502348e5a9f4ab160a4b016a48ca12e00bf669dd28e928b073d1",
+      "hash": "53962e7eb8ebeb7fa1b1d3d6a3cad80b495399a630d06b3381f89a3a5d4b1eb8",
       "nodes": 33,
       "edges": 30,
       "bounds": {
@@ -573,14 +573,14 @@
       "fitAll": false
     },
     "三个来源各 10 个单卡 · 窄区域（紧凑模式）": {
-      "hash": "01ac2b829fceaefe4f4febc9ca4d4278dd281d05e0dd718fbd29a04f25574d4a",
+      "hash": "0f93a4c1e27c7a4ef7887f9a1fd33ebf65774a01bbeccedb56eafbb2e70097e3",
       "nodes": 33,
       "edges": 30,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 672,
-        "h": 1392
+        "w": 904,
+        "h": 1520
       },
       "grid": true,
       "fitAll": true
@@ -599,7 +599,7 @@
       "fitAll": false
     },
     "三个来源各 10 个单卡 · 窗口很矮": {
-      "hash": "00473728e6884fd532b4a929bc2531d397119140469db2adc5fbd92f8ceee5bb",
+      "hash": "420a1cd9fcc23a94333ea4b325fe8da0ffc23fa83fd90a74b74d48d38cb83a00",
       "nodes": 33,
       "edges": 30,
       "bounds": {
@@ -612,59 +612,59 @@
       "fitAll": true
     },
     "三个来源各 10 个单卡 · 竖屏的窄窗口": {
-      "hash": "7646b9836eaea389ae229369fab0330af1c55e42a9d96c19c795c050f43973d7",
+      "hash": "792042b4913d749452b2645ac7744bd610a84fb208ecdb944fe48b73ce64ec47",
       "nodes": 33,
       "edges": 30,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 808,
-        "h": 1472
+        "w": 1088,
+        "h": 1608
       },
       "grid": true,
       "fitAll": true
     },
     "三个来源：只有单卡、只有子树、两者都有 · 桌面 · 默认缩放上限": {
-      "hash": "cf0321753ddf744555d93dfe2db78cf730ea2f1959401bd9071c226d81b40fc6",
+      "hash": "f9440ff3cfd3d9caa94488c4aaad94e4fe78ee497020f9ece591a1abc5f109cb",
       "nodes": 49,
       "edges": 46,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 1928,
+        "w": 2208,
         "h": 1336
       },
       "grid": true,
       "fitAll": true
     },
     "三个来源：只有单卡、只有子树、两者都有 · 桌面 · 缩放上限 0.5": {
-      "hash": "cf0321753ddf744555d93dfe2db78cf730ea2f1959401bd9071c226d81b40fc6",
+      "hash": "f9440ff3cfd3d9caa94488c4aaad94e4fe78ee497020f9ece591a1abc5f109cb",
       "nodes": 49,
       "edges": 46,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 1928,
+        "w": 2208,
         "h": 1336
       },
       "grid": true,
       "fitAll": true
     },
     "三个来源：只有单卡、只有子树、两者都有 · 桌面 · 缩放上限 1.6": {
-      "hash": "cf0321753ddf744555d93dfe2db78cf730ea2f1959401bd9071c226d81b40fc6",
+      "hash": "f9440ff3cfd3d9caa94488c4aaad94e4fe78ee497020f9ece591a1abc5f109cb",
       "nodes": 49,
       "edges": 46,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 1928,
+        "w": 2208,
         "h": 1336
       },
       "grid": true,
       "fitAll": true
     },
     "三个来源：只有单卡、只有子树、两者都有 · 宽屏 · 画 Folder 与 Git 卡": {
-      "hash": "598449d924d44183758e27a24ba9846dd386a9a7e048d6916cf8beac6bc9a210",
+      "hash": "e3c9f1169d75c544e5c32a60ce70738396cbcb14fb8f659aa62eb945b25bd6d0",
       "nodes": 49,
       "edges": 46,
       "bounds": {
@@ -677,7 +677,7 @@
       "fitAll": true
     },
     "三个来源：只有单卡、只有子树、两者都有 · 窄区域（紧凑模式）": {
-      "hash": "0d7d38bd0cc79a305be072e84d53d7762c155e8a9457eb0dcc96683e3c802994",
+      "hash": "691877d853d2b30f30e43992b25979d030a82ca842dfbf2b67f0af7be08d5fda",
       "nodes": 49,
       "edges": 46,
       "bounds": {
@@ -703,20 +703,20 @@
       "fitAll": false
     },
     "三个来源：只有单卡、只有子树、两者都有 · 窗口很矮": {
-      "hash": "8651da8ff0f4eecf7d023aad47b2ffeb7aa0b3f300b8755091de7e9145729ffd",
+      "hash": "b8bc1e89514cbe9edd1c8853afc1cb7947b5ffc8d7053074b4a074cb12a10a6a",
       "nodes": 49,
       "edges": 46,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 3608,
+        "w": 3888,
         "h": 792
       },
       "grid": true,
       "fitAll": true
     },
     "三个来源：只有单卡、只有子树、两者都有 · 竖屏的窄窗口": {
-      "hash": "1208e769956945ec6ea6b4209e8c74e0c0da1290b85435858ba750bfb582d02d",
+      "hash": "d8a231015f148fb937adeb4aa760497461134d34ddb6c67187bbcb8956b7339e",
       "nodes": 49,
       "edges": 46,
       "bounds": {
@@ -729,7 +729,7 @@
       "fitAll": true
     },
     "汇聚的会话被推到更右的列 · 桌面 · 默认缩放上限": {
-      "hash": "277b8a656f25544b6efe9db622b230763d11d2b6272e002ea526d3a5c13e53fa",
+      "hash": "254e024236a2d145332f7fa1f54f4dcc355c2b7c7f65a0688edc005e3c816dd6",
       "nodes": 20,
       "edges": 20,
       "bounds": {
@@ -742,7 +742,7 @@
       "fitAll": true
     },
     "汇聚的会话被推到更右的列 · 桌面 · 缩放上限 0.5": {
-      "hash": "277b8a656f25544b6efe9db622b230763d11d2b6272e002ea526d3a5c13e53fa",
+      "hash": "254e024236a2d145332f7fa1f54f4dcc355c2b7c7f65a0688edc005e3c816dd6",
       "nodes": 20,
       "edges": 20,
       "bounds": {
@@ -755,7 +755,7 @@
       "fitAll": true
     },
     "汇聚的会话被推到更右的列 · 桌面 · 缩放上限 1.6": {
-      "hash": "277b8a656f25544b6efe9db622b230763d11d2b6272e002ea526d3a5c13e53fa",
+      "hash": "254e024236a2d145332f7fa1f54f4dcc355c2b7c7f65a0688edc005e3c816dd6",
       "nodes": 20,
       "edges": 20,
       "bounds": {
@@ -768,7 +768,7 @@
       "fitAll": true
     },
     "汇聚的会话被推到更右的列 · 宽屏 · 画 Folder 与 Git 卡": {
-      "hash": "9adb54d5910b2acd98395b0a1000e1fcc9c282535a77eae68bb0cb8d0e5963cd",
+      "hash": "2204da354808aea90e407f9c95b47f1e1b40189846517ba102ec6854107c896a",
       "nodes": 20,
       "edges": 20,
       "bounds": {
@@ -781,14 +781,14 @@
       "fitAll": false
     },
     "汇聚的会话被推到更右的列 · 窄区域（紧凑模式）": {
-      "hash": "ddc98bdead64e883093095a0d3940da693ade7fcc46874dc12e917e8a4ac015c",
+      "hash": "0ae3c5c4e491d5023edce9260e44b3639d92acd7f6a79a48e44cb9c20e8ed21b",
       "nodes": 20,
       "edges": 20,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 904,
-        "h": 880
+        "w": 1136,
+        "h": 752
       },
       "grid": true,
       "fitAll": true
@@ -807,7 +807,7 @@
       "fitAll": false
     },
     "汇聚的会话被推到更右的列 · 窗口很矮": {
-      "hash": "43e8fb0a5bc44956fd44f333da95aab87c3a2b4bb5fe5c71a6467741651ce27c",
+      "hash": "badc8b88185d952290a8a51dfaa28333fae6cab291618683059b265bc264ca37",
       "nodes": 20,
       "edges": 20,
       "bounds": {
@@ -820,20 +820,20 @@
       "fitAll": true
     },
     "汇聚的会话被推到更右的列 · 竖屏的窄窗口": {
-      "hash": "8c754b5e5e955945413554712d49a4074d082cd7b809c4a6959be2941f20a1bb",
+      "hash": "254e024236a2d145332f7fa1f54f4dcc355c2b7c7f65a0688edc005e3c816dd6",
       "nodes": 20,
       "edges": 20,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 1088,
-        "h": 928
+        "w": 1368,
+        "h": 792
       },
       "grid": true,
       "fitAll": true
     },
     "汇聚：另一个上级在别的来源块里 · 桌面 · 默认缩放上限": {
-      "hash": "686c0355af7a5654a26a4dc40380a2f4a7193fee5c7b6278b3fdec01e4224c7d",
+      "hash": "d0117908efe594eed80aafcfc84c4317887e7d680d95abdf9c3b2072a8ee0d38",
       "nodes": 27,
       "edges": 26,
       "bounds": {
@@ -846,7 +846,7 @@
       "fitAll": true
     },
     "汇聚：另一个上级在别的来源块里 · 桌面 · 缩放上限 0.5": {
-      "hash": "686c0355af7a5654a26a4dc40380a2f4a7193fee5c7b6278b3fdec01e4224c7d",
+      "hash": "d0117908efe594eed80aafcfc84c4317887e7d680d95abdf9c3b2072a8ee0d38",
       "nodes": 27,
       "edges": 26,
       "bounds": {
@@ -859,7 +859,7 @@
       "fitAll": true
     },
     "汇聚：另一个上级在别的来源块里 · 桌面 · 缩放上限 1.6": {
-      "hash": "686c0355af7a5654a26a4dc40380a2f4a7193fee5c7b6278b3fdec01e4224c7d",
+      "hash": "d0117908efe594eed80aafcfc84c4317887e7d680d95abdf9c3b2072a8ee0d38",
       "nodes": 27,
       "edges": 26,
       "bounds": {
@@ -872,7 +872,7 @@
       "fitAll": true
     },
     "汇聚：另一个上级在别的来源块里 · 宽屏 · 画 Folder 与 Git 卡": {
-      "hash": "6b2f537f0e42c6803c316683deb7e8502acd892259199cd5c55f75d0d64a977e",
+      "hash": "8f41cdb8b2ccafd82f11403fc6ab0b07079e03055b50bde8681197e8981ca52f",
       "nodes": 27,
       "edges": 26,
       "bounds": {
@@ -885,14 +885,14 @@
       "fitAll": false
     },
     "汇聚：另一个上级在别的来源块里 · 窄区域（紧凑模式）": {
-      "hash": "2b154c0116489a9e036330db33787612cd864eb96130d421c054817e92e535da",
+      "hash": "f42e781d6fb9235c5366f8718673da7ebdef9f5218806f84e12e7ca50d9e790e",
       "nodes": 27,
       "edges": 26,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 672,
-        "h": 1392
+        "w": 904,
+        "h": 1136
       },
       "grid": true,
       "fitAll": true
@@ -911,7 +911,7 @@
       "fitAll": false
     },
     "汇聚：另一个上级在别的来源块里 · 窗口很矮": {
-      "hash": "54397e144f4a648eeeba0a52275267eba1ef483b53abfe97a35ce9b5d4701b41",
+      "hash": "4d941b14d10cfb840820452369251b37fbe8fd1a9be867cff0533f395ee45676",
       "nodes": 27,
       "edges": 26,
       "bounds": {
@@ -924,20 +924,20 @@
       "fitAll": true
     },
     "汇聚：另一个上级在别的来源块里 · 竖屏的窄窗口": {
-      "hash": "786e81c90829bfd104dd1defdbd0edf48cbeafe5d49b4fe929c7acea8266a1c8",
+      "hash": "3623f631b9fb1575740276b16aef39b3582e6268047a18950435d991b500773e",
       "nodes": 27,
       "edges": 26,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 808,
-        "h": 1472
+        "w": 1088,
+        "h": 1200
       },
       "grid": true,
       "fitAll": true
     },
     "数据异常：上下级互指与自指 · 桌面 · 默认缩放上限": {
-      "hash": "230ab1846873e7b39844e2eb57eff0a687ac9b4cf4641285ce50aa57e1b4804c",
+      "hash": "db5c22bf553153f6e31aae79da4df31088b9e75b5a4c13407af6da9042610d54",
       "nodes": 16,
       "edges": 15,
       "bounds": {
@@ -950,7 +950,7 @@
       "fitAll": true
     },
     "数据异常：上下级互指与自指 · 桌面 · 缩放上限 0.5": {
-      "hash": "230ab1846873e7b39844e2eb57eff0a687ac9b4cf4641285ce50aa57e1b4804c",
+      "hash": "db5c22bf553153f6e31aae79da4df31088b9e75b5a4c13407af6da9042610d54",
       "nodes": 16,
       "edges": 15,
       "bounds": {
@@ -963,7 +963,7 @@
       "fitAll": true
     },
     "数据异常：上下级互指与自指 · 桌面 · 缩放上限 1.6": {
-      "hash": "230ab1846873e7b39844e2eb57eff0a687ac9b4cf4641285ce50aa57e1b4804c",
+      "hash": "db5c22bf553153f6e31aae79da4df31088b9e75b5a4c13407af6da9042610d54",
       "nodes": 16,
       "edges": 15,
       "bounds": {
@@ -976,7 +976,7 @@
       "fitAll": true
     },
     "数据异常：上下级互指与自指 · 宽屏 · 画 Folder 与 Git 卡": {
-      "hash": "70c9d6ab4ce413e35a63be07bed81b4682a756185a0746ecaef93d391a201030",
+      "hash": "c9abbc4f5d94d558b94a4426b1c602569c60069d00e7a43dd829f5ecd795e2d7",
       "nodes": 16,
       "edges": 15,
       "bounds": {
@@ -989,14 +989,14 @@
       "fitAll": false
     },
     "数据异常：上下级互指与自指 · 窄区域（紧凑模式）": {
-      "hash": "134e19cfeab4bbdf3056ddbdd57a1e4dce127b3dfb5866661bb61c715b739616",
+      "hash": "4194fe4ee476723c8534d674c47e765578fb493f66365b38cc1cc3c2fea24caa",
       "nodes": 16,
       "edges": 15,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 440,
-        "h": 1136
+        "w": 672,
+        "h": 1008
       },
       "grid": true,
       "fitAll": true
@@ -1028,20 +1028,20 @@
       "fitAll": true
     },
     "数据异常：上下级互指与自指 · 竖屏的窄窗口": {
-      "hash": "df7c5c20473752123e0c4316080a16741ced507a6c05beee6a488c8aa56c7713",
+      "hash": "cc745e987375dfdea3f01e6e2312d59d273dfe762403af4b0cd30cb6498619b8",
       "nodes": 16,
       "edges": 15,
       "bounds": {
         "x": 0,
         "y": 0,
         "w": 808,
-        "h": 792
+        "h": 1064
       },
       "grid": true,
       "fitAll": true
     },
     "被隐藏的来源只剩一张来源卡 · 桌面 · 默认缩放上限": {
-      "hash": "7b653113febb1b3c46fd18faf96c737d980b15d90f53b15423189b7fdc9fdc06",
+      "hash": "409c37a73d8e70599d01a03897843122a70cd398bef7f06a249677ac9377325a",
       "nodes": 24,
       "edges": 21,
       "bounds": {
@@ -1054,7 +1054,7 @@
       "fitAll": true
     },
     "被隐藏的来源只剩一张来源卡 · 桌面 · 缩放上限 0.5": {
-      "hash": "7b653113febb1b3c46fd18faf96c737d980b15d90f53b15423189b7fdc9fdc06",
+      "hash": "409c37a73d8e70599d01a03897843122a70cd398bef7f06a249677ac9377325a",
       "nodes": 24,
       "edges": 21,
       "bounds": {
@@ -1067,7 +1067,7 @@
       "fitAll": true
     },
     "被隐藏的来源只剩一张来源卡 · 桌面 · 缩放上限 1.6": {
-      "hash": "7b653113febb1b3c46fd18faf96c737d980b15d90f53b15423189b7fdc9fdc06",
+      "hash": "409c37a73d8e70599d01a03897843122a70cd398bef7f06a249677ac9377325a",
       "nodes": 24,
       "edges": 21,
       "bounds": {
@@ -1080,7 +1080,7 @@
       "fitAll": true
     },
     "被隐藏的来源只剩一张来源卡 · 宽屏 · 画 Folder 与 Git 卡": {
-      "hash": "558bff44116e9b54edaaa0e7c1447cafd7b454c7462a4f5f6e412d7538bf1400",
+      "hash": "2574fa2cbea43d1cc15cb1484c6d03bf1b6433d6b6fb1d91e52406238e2b325a",
       "nodes": 24,
       "edges": 21,
       "bounds": {
@@ -1093,14 +1093,14 @@
       "fitAll": false
     },
     "被隐藏的来源只剩一张来源卡 · 窄区域（紧凑模式）": {
-      "hash": "9a0b3959e219231f839f5cf8a83c422fc018e13442da0f88d10d1b4c70b7ae0d",
+      "hash": "9eb5c33c3cf42e5de9017d7ca0101446aa7228fabdf05fbf31c194900e9db55f",
       "nodes": 24,
       "edges": 21,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 904,
-        "h": 1264
+        "w": 1136,
+        "h": 1008
       },
       "grid": true,
       "fitAll": true
@@ -1119,7 +1119,7 @@
       "fitAll": false
     },
     "被隐藏的来源只剩一张来源卡 · 窗口很矮": {
-      "hash": "38987d2e2357a8dcf0228f5a2201734126f6a0ab3ac0d475de0adffc5aec4b50",
+      "hash": "0e8e67b8bec74611466f8cb8501bd945c00795ac9887fa0de448ac95554eec06",
       "nodes": 24,
       "edges": 21,
       "bounds": {
@@ -1132,79 +1132,79 @@
       "fitAll": true
     },
     "被隐藏的来源只剩一张来源卡 · 竖屏的窄窗口": {
-      "hash": "138a71ed701b4c1034a50530e669740ead92705b0549456329751ee159c664fc",
+      "hash": "84098cece028e7f7c6dada570811d0b2a1bf826fa2f7f47ece6e11d4b3930b73",
       "nodes": 24,
       "edges": 21,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 1088,
-        "h": 1336
+        "w": 1368,
+        "h": 1064
       },
       "grid": true,
       "fitAll": true
     },
     "按 visible 收起一部分单卡 · 桌面 · 默认缩放上限": {
-      "hash": "26077ff2a6b61091dd0afe5abaab34fa3c08dae4a340de6f09cc8cbfba7239c6",
+      "hash": "45eeeafcf899cc3f7744908d14a067e6b326422eb5de10ec8b3754b0f5f2ccc9",
       "nodes": 18,
       "edges": 17,
       "bounds": {
         "x": 0,
         "y": 0,
         "w": 1368,
-        "h": 656
+        "h": 792
       },
       "grid": true,
       "fitAll": true
     },
     "按 visible 收起一部分单卡 · 桌面 · 缩放上限 0.5": {
-      "hash": "26077ff2a6b61091dd0afe5abaab34fa3c08dae4a340de6f09cc8cbfba7239c6",
+      "hash": "45eeeafcf899cc3f7744908d14a067e6b326422eb5de10ec8b3754b0f5f2ccc9",
       "nodes": 18,
       "edges": 17,
       "bounds": {
         "x": 0,
         "y": 0,
         "w": 1368,
-        "h": 656
+        "h": 792
       },
       "grid": true,
       "fitAll": true
     },
     "按 visible 收起一部分单卡 · 桌面 · 缩放上限 1.6": {
-      "hash": "26077ff2a6b61091dd0afe5abaab34fa3c08dae4a340de6f09cc8cbfba7239c6",
+      "hash": "45eeeafcf899cc3f7744908d14a067e6b326422eb5de10ec8b3754b0f5f2ccc9",
       "nodes": 18,
       "edges": 17,
       "bounds": {
         "x": 0,
         "y": 0,
         "w": 1368,
-        "h": 656
+        "h": 792
       },
       "grid": true,
       "fitAll": true
     },
     "按 visible 收起一部分单卡 · 宽屏 · 画 Folder 与 Git 卡": {
-      "hash": "bd1830ff849e9b73e3a75509500ae5d01d4f244fd0f91e969315f1032211fa11",
+      "hash": "048020155b974e43b8947769be801669dbfb09e450024a93985ed43b3e3ede0f",
       "nodes": 18,
       "edges": 17,
       "bounds": {
         "x": 0,
         "y": 0,
         "w": 1368,
-        "h": 656
+        "h": 792
       },
       "grid": true,
       "fitAll": false
     },
     "按 visible 收起一部分单卡 · 窄区域（紧凑模式）": {
-      "hash": "f75feb7301e948d7f5a2b0b395bd2124515d13263396631b912dec6048345ffd",
+      "hash": "6f43cbf9cfe314509887cf96d6de515a0b35b51d899de797f1fc1754d1bd1bcf",
       "nodes": 18,
       "edges": 17,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 904,
-        "h": 880
+        "w": 1136,
+        "h": 752
       },
       "grid": true,
       "fitAll": true
@@ -1223,7 +1223,7 @@
       "fitAll": false
     },
     "按 visible 收起一部分单卡 · 窗口很矮": {
-      "hash": "70d433283e39a2785b596636fb00556a970f2e50ea0a9e7992d3b73e6ccfe8b5",
+      "hash": "be29e9d922c733b6a7d00f7b32efd9f90ff18a4813f259b9a15a572987d23b28",
       "nodes": 18,
       "edges": 17,
       "bounds": {
@@ -1236,20 +1236,20 @@
       "fitAll": true
     },
     "按 visible 收起一部分单卡 · 竖屏的窄窗口": {
-      "hash": "d8c7ffd906b1ab222441d0d2047ee2c368a75f88cf5232267f28526465535b74",
+      "hash": "45eeeafcf899cc3f7744908d14a067e6b326422eb5de10ec8b3754b0f5f2ccc9",
       "nodes": 18,
       "edges": 17,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 1088,
-        "h": 928
+        "w": 1368,
+        "h": 792
       },
       "grid": true,
       "fitAll": true
     },
     "两个来源共用 Folder 与 Git 卡 · 桌面 · 默认缩放上限": {
-      "hash": "bb13a593cbb4950089473de5d4b1da2ecae4dfe0c5c959d58696c43b72b72696",
+      "hash": "e55809e2631f9a8ea59358482ff3a384631174e800634ff5c2f320252b473378",
       "nodes": 22,
       "edges": 20,
       "bounds": {
@@ -1262,7 +1262,7 @@
       "fitAll": true
     },
     "两个来源共用 Folder 与 Git 卡 · 桌面 · 缩放上限 0.5": {
-      "hash": "bb13a593cbb4950089473de5d4b1da2ecae4dfe0c5c959d58696c43b72b72696",
+      "hash": "e55809e2631f9a8ea59358482ff3a384631174e800634ff5c2f320252b473378",
       "nodes": 22,
       "edges": 20,
       "bounds": {
@@ -1275,7 +1275,7 @@
       "fitAll": true
     },
     "两个来源共用 Folder 与 Git 卡 · 桌面 · 缩放上限 1.6": {
-      "hash": "bb13a593cbb4950089473de5d4b1da2ecae4dfe0c5c959d58696c43b72b72696",
+      "hash": "e55809e2631f9a8ea59358482ff3a384631174e800634ff5c2f320252b473378",
       "nodes": 22,
       "edges": 20,
       "bounds": {
@@ -1288,7 +1288,7 @@
       "fitAll": true
     },
     "两个来源共用 Folder 与 Git 卡 · 宽屏 · 画 Folder 与 Git 卡": {
-      "hash": "63a11606134370ac504ef2dcb81d4119f2acf6ae9c4e8605d13bb4ec95e81c36",
+      "hash": "772aebaf21452ac598ecceaf1998bc009992bae64144bbbffe6038d4e37978f6",
       "nodes": 24,
       "edges": 23,
       "bounds": {
@@ -1301,14 +1301,14 @@
       "fitAll": true
     },
     "两个来源共用 Folder 与 Git 卡 · 窄区域（紧凑模式）": {
-      "hash": "d83d1cf5cc8d36a2df7f1e5c722ac55c5b14346c73667c762f09d494d8f0e95a",
+      "hash": "e4a997ac5ae2717cf8908bea806aa222a950551c1c002d02361897bf01e30bff",
       "nodes": 22,
       "edges": 20,
       "bounds": {
         "x": 0,
         "y": 0,
         "w": 672,
-        "h": 1136
+        "h": 1264
       },
       "grid": true,
       "fitAll": true
@@ -1327,7 +1327,7 @@
       "fitAll": false
     },
     "两个来源共用 Folder 与 Git 卡 · 窗口很矮": {
-      "hash": "0c92671bedb66ade2db08e245e335bfd1a8b480b1bda9ab35c0cf85545abd2dc",
+      "hash": "4666876d22ae52b76f09d7cc42db3ff112b2ffc8604f40b3272f37b89b965fb7",
       "nodes": 22,
       "edges": 20,
       "bounds": {
@@ -1340,20 +1340,20 @@
       "fitAll": true
     },
     "两个来源共用 Folder 与 Git 卡 · 竖屏的窄窗口": {
-      "hash": "5db5ebd1afb56d79ecb0ba3a19a8403677ad61c6ce99074a0e1fecc416a9e37e",
+      "hash": "e0009c793123d8c09d8ac70cb37b59ebe116edce68b89d1dff12c936735ec004",
       "nodes": 22,
       "edges": 20,
       "bounds": {
         "x": 0,
         "y": 0,
         "w": 808,
-        "h": 1064
+        "h": 1336
       },
       "grid": true,
       "fitAll": true
     },
     "一个父会话带 32 个子会话 · 桌面 · 默认缩放上限": {
-      "hash": "6d1ff00667d3ce877baf5c94841093582b41dfa3abb50a90924748f46cef17af",
+      "hash": "54e13ff718257a06ebf45ae31e86413de71bca3544fc415282554466f947c61d",
       "nodes": 34,
       "edges": 33,
       "bounds": {
@@ -1366,7 +1366,7 @@
       "fitAll": true
     },
     "一个父会话带 32 个子会话 · 桌面 · 缩放上限 0.5": {
-      "hash": "6d1ff00667d3ce877baf5c94841093582b41dfa3abb50a90924748f46cef17af",
+      "hash": "54e13ff718257a06ebf45ae31e86413de71bca3544fc415282554466f947c61d",
       "nodes": 34,
       "edges": 33,
       "bounds": {
@@ -1379,7 +1379,7 @@
       "fitAll": true
     },
     "一个父会话带 32 个子会话 · 桌面 · 缩放上限 1.6": {
-      "hash": "6d1ff00667d3ce877baf5c94841093582b41dfa3abb50a90924748f46cef17af",
+      "hash": "54e13ff718257a06ebf45ae31e86413de71bca3544fc415282554466f947c61d",
       "nodes": 34,
       "edges": 33,
       "bounds": {
@@ -1392,7 +1392,7 @@
       "fitAll": true
     },
     "一个父会话带 32 个子会话 · 宽屏 · 画 Folder 与 Git 卡": {
-      "hash": "c80544b0733804e9dbd96aea1c0fe76858784169e2d1e4b72f10a58da987c76a",
+      "hash": "9e099c17bbf9917295491e64d6b301068f274dced5a7f9170c4bde0523300b7e",
       "nodes": 34,
       "edges": 33,
       "bounds": {
@@ -1405,14 +1405,14 @@
       "fitAll": true
     },
     "一个父会话带 32 个子会话 · 窄区域（紧凑模式）": {
-      "hash": "cf97f3d1fd92f22afb202449d99a147973869a422b1519c616b96d94eed635f3",
+      "hash": "aae9fdbabf0904649c02659d072c8ffd8385fc278ba456be73f6b623c5d4d5de",
       "nodes": 34,
       "edges": 33,
       "bounds": {
         "x": 0,
         "y": 0,
         "w": 904,
-        "h": 1520
+        "h": 2032
       },
       "grid": true,
       "fitAll": true
@@ -1431,7 +1431,7 @@
       "fitAll": false
     },
     "一个父会话带 32 个子会话 · 窗口很矮": {
-      "hash": "ec60a5376eaa65da0e9e9bf6182ee01147b068020af53f10de7997598aeac961",
+      "hash": "d03583f63045e93f95dc1fc6d8fb705bd1bfb5cf9450d628e7b71d16a3b9ee72",
       "nodes": 34,
       "edges": 33,
       "bounds": {
@@ -1444,79 +1444,79 @@
       "fitAll": true
     },
     "一个父会话带 32 个子会话 · 竖屏的窄窗口": {
-      "hash": "0c383fb723d72cbce1d50e6c44a3c98f346769a6d0aede73b8cbe325102d19ee",
+      "hash": "2457268fdf259d3507f27525487337f5aa960c026a85de3d33693e43936053b4",
       "nodes": 34,
       "edges": 33,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 1088,
-        "h": 1608
+        "w": 1368,
+        "h": 1472
       },
       "grid": true,
       "fitAll": true
     },
     "多棵中等的树加许多单卡 · 桌面 · 默认缩放上限": {
-      "hash": "2187b2459ab4d8f0618b11a5e50b57abd304b088e89b478472c36eeaa0085bdb",
+      "hash": "48dfc15022f4c637f30813b50e76110b92ed835a021683bacea6c90127b0816c",
       "nodes": 60,
       "edges": 59,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 2768,
-        "h": 1200
+        "w": 3048,
+        "h": 1064
       },
       "grid": true,
       "fitAll": true
     },
     "多棵中等的树加许多单卡 · 桌面 · 缩放上限 0.5": {
-      "hash": "2187b2459ab4d8f0618b11a5e50b57abd304b088e89b478472c36eeaa0085bdb",
+      "hash": "48dfc15022f4c637f30813b50e76110b92ed835a021683bacea6c90127b0816c",
       "nodes": 60,
       "edges": 59,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 2768,
-        "h": 1200
+        "w": 3048,
+        "h": 1064
       },
       "grid": true,
       "fitAll": true
     },
     "多棵中等的树加许多单卡 · 桌面 · 缩放上限 1.6": {
-      "hash": "2187b2459ab4d8f0618b11a5e50b57abd304b088e89b478472c36eeaa0085bdb",
+      "hash": "48dfc15022f4c637f30813b50e76110b92ed835a021683bacea6c90127b0816c",
       "nodes": 60,
       "edges": 59,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 2768,
-        "h": 1200
+        "w": 3048,
+        "h": 1064
       },
       "grid": true,
       "fitAll": true
     },
     "多棵中等的树加许多单卡 · 宽屏 · 画 Folder 与 Git 卡": {
-      "hash": "2187b2459ab4d8f0618b11a5e50b57abd304b088e89b478472c36eeaa0085bdb",
+      "hash": "48dfc15022f4c637f30813b50e76110b92ed835a021683bacea6c90127b0816c",
       "nodes": 60,
       "edges": 59,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 2768,
-        "h": 1200
+        "w": 3048,
+        "h": 1064
       },
       "grid": true,
       "fitAll": true
     },
     "多棵中等的树加许多单卡 · 窄区域（紧凑模式）": {
-      "hash": "2e16fbbbe2d8023adef6f4baebec4c944bc59444c59bf6c382c96d3e5923bc71",
+      "hash": "46ef6b5dfd013765ebe4febf68a0aec5562d4a42f4b42bdcbd1d103cdca949e2",
       "nodes": 60,
       "edges": 59,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 1136,
-        "h": 2032
+        "w": 1368,
+        "h": 1904
       },
       "grid": true,
       "fitAll": true
@@ -1535,92 +1535,92 @@
       "fitAll": false
     },
     "多棵中等的树加许多单卡 · 窗口很矮": {
-      "hash": "702fd3ec214f30bd20368b55b28c7718a5f873bae6792c05f6cb1a03e8d7c1e7",
+      "hash": "32c0ccd864b64575d9cfa4d266b1409fa34cf53cb2ddb6d7d08e77b3257fb288",
       "nodes": 60,
       "edges": 59,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 4168,
-        "h": 928
+        "w": 4448,
+        "h": 792
       },
       "grid": true,
       "fitAll": true
     },
     "多棵中等的树加许多单卡 · 竖屏的窄窗口": {
-      "hash": "0d676eb2eb9064afd8e6476232247a10e0c8a35a7300cc94fded667217e055ba",
+      "hash": "5c4d130b6322ae03a41c0560ea4fca3fa78ad8a54c72a645a938f3ea457f9a83",
       "nodes": 60,
       "edges": 59,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 1368,
-        "h": 2152
+        "w": 1648,
+        "h": 2016
       },
       "grid": true,
       "fitAll": true
     },
     "嵌套三层 · 桌面 · 默认缩放上限": {
-      "hash": "fe3332d9cf938b17b66fee8eed16be004e80958e51b39b201cd87f9d45575db3",
+      "hash": "2b0b154fc7556e9c0de44fa52866f68ca0d125421ab75969117269270e80c243",
       "nodes": 35,
       "edges": 34,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 1928,
-        "h": 1064
+        "w": 2208,
+        "h": 928
       },
       "grid": true,
       "fitAll": true
     },
     "嵌套三层 · 桌面 · 缩放上限 0.5": {
-      "hash": "fe3332d9cf938b17b66fee8eed16be004e80958e51b39b201cd87f9d45575db3",
+      "hash": "2b0b154fc7556e9c0de44fa52866f68ca0d125421ab75969117269270e80c243",
       "nodes": 35,
       "edges": 34,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 1928,
-        "h": 1064
+        "w": 2208,
+        "h": 928
       },
       "grid": true,
       "fitAll": true
     },
     "嵌套三层 · 桌面 · 缩放上限 1.6": {
-      "hash": "fe3332d9cf938b17b66fee8eed16be004e80958e51b39b201cd87f9d45575db3",
+      "hash": "2b0b154fc7556e9c0de44fa52866f68ca0d125421ab75969117269270e80c243",
       "nodes": 35,
       "edges": 34,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 1928,
-        "h": 1064
+        "w": 2208,
+        "h": 928
       },
       "grid": true,
       "fitAll": true
     },
     "嵌套三层 · 宽屏 · 画 Folder 与 Git 卡": {
-      "hash": "fe3332d9cf938b17b66fee8eed16be004e80958e51b39b201cd87f9d45575db3",
+      "hash": "2b0b154fc7556e9c0de44fa52866f68ca0d125421ab75969117269270e80c243",
       "nodes": 35,
       "edges": 34,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 1928,
-        "h": 1064
+        "w": 2208,
+        "h": 928
       },
       "grid": true,
       "fitAll": true
     },
     "嵌套三层 · 窄区域（紧凑模式）": {
-      "hash": "03d393981f11570c5cca895bc8d76379ef17b802653d256861e07848e7a9d23b",
+      "hash": "04ebca3114fdf7c7d7c2a1fb9c3b1b7be563594f434766f35a29db6586a018b3",
       "nodes": 35,
       "edges": 34,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 1136,
-        "h": 1648
+        "w": 904,
+        "h": 2288
       },
       "grid": true,
       "fitAll": true
@@ -1639,7 +1639,7 @@
       "fitAll": false
     },
     "嵌套三层 · 窗口很矮": {
-      "hash": "cec8f7e983f1524ec8f5937b84ffacc07a799ea79d752c2fc320d353742a46c2",
+      "hash": "f292a0db0997fc56b9d1a86d3534fce0ecaac848bc45c5b62c7632989c36d226",
       "nodes": 35,
       "edges": 34,
       "bounds": {
@@ -1652,72 +1652,72 @@
       "fitAll": true
     },
     "嵌套三层 · 竖屏的窄窗口": {
-      "hash": "a1ee90ee84d150ceb304ecdf646e79528d18632b6fb1338c39de57fd1c483983",
+      "hash": "ee2929f3c14fc2f07bd15fa71e906841b747e9b3db22fc1911c29184160a1916",
       "nodes": 35,
       "edges": 34,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 1368,
-        "h": 1744
+        "w": 1648,
+        "h": 1608
       },
       "grid": true,
       "fitAll": true
     },
     "四个来源并排：单卡、小树、一个父会话带很多子会话、只有一个会话 · 桌面 · 默认缩放上限": {
-      "hash": "33a7e8ec3a0788b7f9b79106c66495d3f138f93b0536239765951b3f2f5358e0",
-      "nodes": 47,
-      "edges": 43,
-      "bounds": {
-        "x": 0,
-        "y": 0,
-        "w": 2208,
-        "h": 1336
-      },
-      "grid": true,
-      "fitAll": true
-    },
-    "四个来源并排：单卡、小树、一个父会话带很多子会话、只有一个会话 · 桌面 · 缩放上限 0.5": {
-      "hash": "33a7e8ec3a0788b7f9b79106c66495d3f138f93b0536239765951b3f2f5358e0",
-      "nodes": 47,
-      "edges": 43,
-      "bounds": {
-        "x": 0,
-        "y": 0,
-        "w": 2208,
-        "h": 1336
-      },
-      "grid": true,
-      "fitAll": true
-    },
-    "四个来源并排：单卡、小树、一个父会话带很多子会话、只有一个会话 · 桌面 · 缩放上限 1.6": {
-      "hash": "33a7e8ec3a0788b7f9b79106c66495d3f138f93b0536239765951b3f2f5358e0",
-      "nodes": 47,
-      "edges": 43,
-      "bounds": {
-        "x": 0,
-        "y": 0,
-        "w": 2208,
-        "h": 1336
-      },
-      "grid": true,
-      "fitAll": true
-    },
-    "四个来源并排：单卡、小树、一个父会话带很多子会话、只有一个会话 · 宽屏 · 画 Folder 与 Git 卡": {
-      "hash": "b96684e8270f4c909eb1e08fb5a048334d48878f015830e81bd433ac60a840eb",
+      "hash": "5bd5a727d0548dd8f58999ff9f07ce391d76a99ab18e9199fafeb238834ef70d",
       "nodes": 47,
       "edges": 43,
       "bounds": {
         "x": 0,
         "y": 0,
         "w": 2488,
-        "h": 1200
+        "h": 1336
+      },
+      "grid": true,
+      "fitAll": true
+    },
+    "四个来源并排：单卡、小树、一个父会话带很多子会话、只有一个会话 · 桌面 · 缩放上限 0.5": {
+      "hash": "5bd5a727d0548dd8f58999ff9f07ce391d76a99ab18e9199fafeb238834ef70d",
+      "nodes": 47,
+      "edges": 43,
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "w": 2488,
+        "h": 1336
+      },
+      "grid": true,
+      "fitAll": true
+    },
+    "四个来源并排：单卡、小树、一个父会话带很多子会话、只有一个会话 · 桌面 · 缩放上限 1.6": {
+      "hash": "5bd5a727d0548dd8f58999ff9f07ce391d76a99ab18e9199fafeb238834ef70d",
+      "nodes": 47,
+      "edges": 43,
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "w": 2488,
+        "h": 1336
+      },
+      "grid": true,
+      "fitAll": true
+    },
+    "四个来源并排：单卡、小树、一个父会话带很多子会话、只有一个会话 · 宽屏 · 画 Folder 与 Git 卡": {
+      "hash": "5bd5a727d0548dd8f58999ff9f07ce391d76a99ab18e9199fafeb238834ef70d",
+      "nodes": 47,
+      "edges": 43,
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "w": 2488,
+        "h": 1336
       },
       "grid": true,
       "fitAll": true
     },
     "四个来源并排：单卡、小树、一个父会话带很多子会话、只有一个会话 · 窄区域（紧凑模式）": {
-      "hash": "7f253eff5c5bb2a4d23571d1c1d25edb17647f8eff2c2cf5922f2e6c52a6259b",
+      "hash": "6606ba1e73c148143c547d98742e1d0f4ac9a756d6b8a095db117daa21895c01",
       "nodes": 47,
       "edges": 43,
       "bounds": {
@@ -1743,7 +1743,7 @@
       "fitAll": false
     },
     "四个来源并排：单卡、小树、一个父会话带很多子会话、只有一个会话 · 窗口很矮": {
-      "hash": "f07b8b02a3e21d544e68f52c3325088e2d3fcf643a6557959ae3f1ca5ce78b01",
+      "hash": "170bada27d6bb85bf5f4bd7cca34482fb65ebb5ef4c05d6a3962c09ecd2686e9",
       "nodes": 47,
       "edges": 43,
       "bounds": {
@@ -1756,7 +1756,7 @@
       "fitAll": true
     },
     "四个来源并排：单卡、小树、一个父会话带很多子会话、只有一个会话 · 竖屏的窄窗口": {
-      "hash": "2e99a1f89ebd2cd695fe4767f94d2320e85a02aa11d5c208cd6f2dfbe2181489",
+      "hash": "aeaea0710f6c008b6ac7bc711b55460923ad21872dbc391e076926e5e7a748a2",
       "nodes": 47,
       "edges": 43,
       "bounds": {
@@ -1808,7 +1808,7 @@
       "fitAll": true
     },
     "一百多个会话：单卡与小树混排 · 宽屏 · 画 Folder 与 Git 卡": {
-      "hash": "d64981ce765ca77f940cc1116b6c339148b048056b5b70891a3c095ccad2c80b",
+      "hash": "f82b7a931e8be074d5a2b7eed870d7f86a8027eb174a2cac127470dc769a1a9a",
       "nodes": 127,
       "edges": 126,
       "bounds": {
@@ -1821,14 +1821,14 @@
       "fitAll": true
     },
     "一百多个会话：单卡与小树混排 · 窄区域（紧凑模式）": {
-      "hash": "b6f427ae2df249a8328526ea0a9f6596a51c8dc660cca5ffda2b5f0fca566ca1",
+      "hash": "92ce31ee7acb375821d96458a07af30240c23c84f2cf1ccd4eb505f641d49482",
       "nodes": 127,
       "edges": 126,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 1600,
-        "h": 3440
+        "w": 1832,
+        "h": 3312
       },
       "grid": true,
       "fitAll": true
@@ -1847,20 +1847,20 @@
       "fitAll": false
     },
     "一百多个会话：单卡与小树混排 · 窗口很矮": {
-      "hash": "652fd1f96fce410e92012b33299633ca55632d247a9fdce6dc087ee9d250c749",
+      "hash": "9fe92a765210bc73c5e87ec5c2a84ba5f10dae7ce02c80bab578062d62d2f635",
       "nodes": 127,
       "edges": 126,
       "bounds": {
         "x": 0,
         "y": 0,
-        "w": 5568,
-        "h": 1200
+        "w": 5848,
+        "h": 1064
       },
       "grid": true,
       "fitAll": true
     },
     "一百多个会话：单卡与小树混排 · 竖屏的窄窗口": {
-      "hash": "c4e7f748ef573d57ecbc63feda0fbacc8e55c2b4912c35b7fe993c18f847f993",
+      "hash": "98a1031cafea5e2ce0b1960e0b5482348d6492d728303089b06f39e6de73af37",
       "nodes": 127,
       "edges": 126,
       "bounds": {

@@ -1,4 +1,5 @@
 import { tmpdir } from "node:os";
+import { version as ensembleVersion } from "../../../package.json";
 import { ENV } from "@shared/constants";
 import { clip, errorMessage, isoNow, tail } from "@shared/format";
 import type { QuestionId } from "@shared/questions";
@@ -36,6 +37,7 @@ import type { Executor, ExecutorSession, OpenInput, StartRunInput, SteerInput, S
  * - 沙箱：read-only 由 Codex（Windows 沙箱）强制，工作区与临时目录之外的写入被拒绝；Full Access 使用 danger-full-access；
  * - 推理摘要只有在 turn/start 带 summary 时才会下发；
  * - 用户配置里的默认模型可能不在可用目录里（会 model_not_found），所以必须显式给出可用模型。
+ * Codex 0.169.1：线程与回合都显式指定 serviceTier，省略它会继承 Codex 配置的速度。线程响应报告实际采用的档位。
  *
  * 文件分工：本文件是执行端（探测、打开会话）与会话本身（启动、运行控制、回合生命周期、通知分发）；
  * 能力声明、访问级别的说明、超时常量，以及握手、模型目录、账号的查询在 codex-setup.ts；
@@ -50,6 +52,7 @@ export interface CodexExecutorOptions {
   bin?: string;
   env?: NodeJS.ProcessEnv;
   clientVersion?: string;
+  readConfigOverrides?: () => Promise<readonly string[]>;
 }
 
 export class CodexExecutor implements Executor {
@@ -67,7 +70,7 @@ export class CodexExecutor implements Executor {
   }
 
   private get clientVersion(): string {
-    return this.options.clientVersion ?? "0.1.0";
+    return this.options.clientVersion ?? ensembleVersion;
   }
 
   async probe(): Promise<HarnessInfo> {
@@ -92,7 +95,8 @@ export class CodexExecutor implements Executor {
     const versionResult = await runCapture(launch.command, versionArgs(launch), { timeoutMs: 10_000, env: this.env });
     const version = `${versionResult.stdout}\n${versionResult.stderr}`.match(/\d+\.\d+\.\d+[\w.-]*/)?.[0];
 
-    const proc = spawnJsonl(launch.command, appServerArgs(launch), { cwd: tmpdir(), env: this.env });
+    const overrides = await this.options.readConfigOverrides?.();
+    const proc = spawnJsonl(launch.command, appServerArgs(launch, overrides), { cwd: tmpdir(), env: this.env });
     const rpc: CodexRpc = new CodexRpc(proc, {
       onNotification: () => undefined,
       onServerRequest: (id, method) => rpc.respondError(id, -32601, `Ensemble probe does not handle "${method}".`),
@@ -172,7 +176,7 @@ export class CodexExecutor implements Executor {
     if (!launch) throw new HarnessStartError("harness_unavailable", "The Codex CLI was not found on PATH.");
     const session = new CodexSession(launch, input, this.env, this.clientVersion, this.knownDefault);
     try {
-      await session.start();
+      await session.start(await this.options.readConfigOverrides?.());
     } catch (error) {
       await session.close();
       throw error;
@@ -199,6 +203,7 @@ interface RunState {
 class CodexSession extends ProcessSession<CodexRpc> {
   private threadId = "";
   private model: string | undefined;
+  private turnTier: "priority" | "default" = "default";
 
   private run: RunState | undefined;
   private readonly steers = new Map<MessageId, SteerTrack>();
@@ -237,9 +242,10 @@ class CodexSession extends ProcessSession<CodexRpc> {
 
   // ── 启动 ──
 
-  async start(): Promise<void> {
+  async start(overrides?: readonly string[]): Promise<void> {
     const { meta, log, signal, resume } = this.input;
-    this.proc = spawnJsonl(this.launch.command, appServerArgs(this.launch), {
+    signal.throwIfAborted();
+    this.proc = spawnJsonl(this.launch.command, appServerArgs(this.launch, overrides), {
       cwd: meta.cwd,
       env: { ...this.env, [ENV.parentSession]: meta.id, [ENV.parentDepth]: String(meta.depth) },
       onNonJson: (line) => log.debug("codex: non-JSON stdout line", { line: clip(line, 200) }),
@@ -255,7 +261,8 @@ class CodexSession extends ProcessSession<CodexRpc> {
       await initialize(this.rpc, this.clientVersion);
       const choice = sandboxFor(meta.access);
       const model = await this.resolveModel();
-      const threadParams = { cwd: meta.cwd, approvalPolicy: choice.approvalPolicy, sandbox: choice.sandbox, ...(model ? { model } : {}) };
+      const requestedTier = meta.requestedFast === true ? "priority" : "default";
+      const threadParams = { cwd: meta.cwd, approvalPolicy: choice.approvalPolicy, sandbox: choice.sandbox, serviceTier: requestedTier, ...(model ? { model } : {}) };
 
       const response = asRecord(
         resume
@@ -272,6 +279,9 @@ class CodexSession extends ProcessSession<CodexRpc> {
 
       const provider = str(response?.["modelProvider"]);
       const effort = meta.effort ?? str(response?.["reasoningEffort"]);
+      const tier = str(response?.["serviceTier"]);
+      // Codex 若降档，后续回合沿用标准速度；标准委派即使被错误升档，也继续显式请求 default。
+      this.turnTier = requestedTier === "priority" && (tier === undefined || tier === "priority") ? "priority" : "default";
       const actual = str(asRecord(response?.["sandbox"])?.["type"]);
       const mismatch = actual !== undefined && actual !== choice.expectType;
       this.emit({
@@ -280,6 +290,7 @@ class CodexSession extends ProcessSession<CodexRpc> {
           patch: {
             ...(this.model ? { model: { resolved: this.model, label: this.model, ...(provider ? { provider } : {}) } } : {}),
             ...(effort ? { effort } : {}),
+            fast: tier === undefined ? null : tier === "priority",
             // 请求的沙箱和 Codex 实际采用的不一致时，如实改写“访问限制”的说明，而不是继续声称已强制。
             ...(mismatch
               ? { accessEnforcement: { level: "none" as const, mechanism: `Codex applied sandbox "${actual}" instead of the requested "${choice.expectType}"` } }
@@ -287,6 +298,10 @@ class CodexSession extends ProcessSession<CodexRpc> {
           },
         },
       });
+      if (tier !== requestedTier) {
+        const reported = tier === undefined ? "did not report a service tier" : `reported service tier "${tier}"`;
+        this.diagnostic("warn", "codex.service_tier_mismatch", `Codex ${reported} for this thread. Ensemble requested "${requestedTier}".`);
+      }
       if (mismatch) {
         this.diagnostic("warn", "codex.sandbox_mismatch", `Codex reported sandbox "${actual}" but "${choice.expectType}" was requested. The access limit is not enforced as requested.`);
       }
@@ -358,6 +373,7 @@ class CodexSession extends ProcessSession<CodexRpc> {
           {
             threadId: this.threadId,
             clientUserMessageId: input.messageId,
+            serviceTier: this.turnTier,
             input: [{ type: "text", text: input.prompt, text_elements: [] }],
             ...(this.model ? { model: this.model } : {}),
             ...(effort ? { effort } : {}),

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } fr
 import type { RetentionResponse, RetentionSettings } from "@shared/protocol";
 import { ApiError, api } from "../../lib/api";
 import { setLang, store } from "../../lib/app";
-import { summary } from "../../lib/archive.fixtures";
+import { archivedSummary, stubApi, summary } from "../../lib/archive.fixtures";
 import { bindT } from "../../lib/i18n";
 import { dateMinute } from "../../lib/text";
 import { HistorySection, historySummary } from "./HistorySection";
@@ -40,7 +40,11 @@ describe("设置 · 历史（HistorySection）", () => {
     setLang("zh");
     location.hash = "";
     store.set({
+      ready: true,
       sessions: { a: summary("a"), b: summary("b") },
+      // 已归档的列表读过了：本文件只看分区自己，列表的行为在 ArchivedList.test.tsx。
+      archived: { x: archivedSummary("x", { title: "甲" }), y: archivedSummary("y", { title: "乙" }), z: archivedSummary("z", { title: "丙" }) },
+      archivedLoaded: true,
       archivedCount: 3,
       retention: undefined,
       toasts: [],
@@ -67,7 +71,10 @@ describe("设置 · 历史（HistorySection）", () => {
     location.hash = "";
     vi.restoreAllMocks();
     store.set({
+      ready: previous.ready,
       sessions: previous.sessions,
+      archived: previous.archived,
+      archivedLoaded: previous.archivedLoaded,
       archivedCount: previous.archivedCount,
       retention: previous.retention,
       toasts: [],
@@ -78,13 +85,15 @@ describe("设置 · 历史（HistorySection）", () => {
 
   // ───────────────────────── 夹具与操作 ─────────────────────────
 
-  const mount = async (): Promise<void> => {
+  /** 默认把“留存策略”展开：它收起时只是标题行里的一行小结，下面几乎所有测试都要操作里面的表单。 */
+  const mount = async (options: { open?: boolean } = {}): Promise<void> => {
     await act(async () => {
       root.render(<HistorySection />);
     });
     await act(async () => {
       await tick();
     });
+    if (options.open !== false) click(policy());
   };
   const answer = (index: number, response: RetentionResponse): Promise<void> =>
     act(async () => {
@@ -107,6 +116,7 @@ describe("设置 · 历史（HistorySection）", () => {
   const errorLine = (): string | undefined => host.querySelector(".history-error")?.textContent ?? undefined;
 
   const click = (element: Element | null | undefined): void => void act(() => (element as HTMLElement).click());
+  const policy = (): HTMLButtonElement => host.querySelector<HTMLButtonElement>(".history-policy")!;
   const type = (input: HTMLInputElement, text: string): void =>
     void act(() => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, text);
@@ -131,26 +141,112 @@ describe("设置 · 历史（HistorySection）", () => {
     expect(historySummary({ ...store.get(), archivedCount: 3 }, bindT("en"))).toBe("3 archived");
   });
 
-  it("老服务（不报已归档个数）：只写一句说明，不画控件，也不去读留存策略", async () => {
-    store.set({ archivedCount: undefined });
-    await mount();
+  it("老服务（不报已归档个数）：只写一句说明，不画列表和控件，不读留存策略，也不去读已归档的会话（不报错）", async () => {
+    store.set({ archivedCount: undefined, archived: {}, archivedLoaded: false });
+    const calls = stubApi(() => ({ body: { sessions: [] } }));
+    await mount({ open: false });
     expect(host.textContent).toContain("当前运行的服务还不支持归档");
     expect(host.querySelector(".retention-row")).toBeNull();
+    expect(host.querySelector(".alist, .alist-state")).toBeNull();
+    expect(host.querySelector('[role="alert"]')).toBeNull();
     expect(host.querySelector("button")).toBeNull();
     expect(readSpy).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
   });
 
-  // ───────────────────────── 会话数与“查看已归档” ─────────────────────────
+  it("页面刚打开、快照还没到（例如旧链接 #/archived）：先等，写“正在连接”，不把它说成“不支持归档”", async () => {
+    store.set({ ready: false, archivedCount: undefined, archived: {}, archivedLoaded: false });
+    await mount({ open: false });
+    expect(host.querySelector('[role="status"]')?.textContent).toContain("正在连接");
+    expect(host.textContent).not.toContain("不支持归档");
 
-  it("会话一行：未归档与已归档的个数，写明归档不删除；“查看已归档”关掉设置窗口并进入已归档视图", async () => {
+    // 快照到了，服务报告了个数：列表接着画出来（这里已读过，直接是列表）。
+    act(() => store.set({ ready: true, archivedCount: 1, archived: { x: archivedSummary("x", { title: "甲" }) }, archivedLoaded: true }));
+    expect(host.querySelector('[role="status"]')).toBeNull();
+    expect([...host.querySelectorAll(".arow-title")].map((title) => title.textContent)).toEqual(["甲"]);
+  });
+
+  // ───────────────────────── 版式：列表是主内容，留存策略是标题行右边的开合钮 ─────────────────────────
+
+  it("标题行写“已归档”和个数；一句说明写明归档不删除；下面就是列表", async () => {
+    await mount({ open: false });
+    expect(host.querySelector(".history-title")?.textContent).toBe("已归档");
+    expect(host.querySelector(".history-count")?.textContent).toBe("3 个会话");
+    expect(host.querySelector(".history-note")?.textContent).toBe("已归档的会话不再出现在画布、侧栏与列表里；记录原样保留，随时可以取消归档或导出。");
+    expect(host.querySelectorAll(".arow")).toHaveLength(3);
+    // 没有“查看已归档”：列表就在这里。
+    expect([...host.querySelectorAll("button")].some((button) => button.textContent === "查看已归档")).toBe(false);
+  });
+
+  it("留存策略默认收起：标题行右边的开合钮写着此刻生效的是什么，表单不占位置；列表照常在", async () => {
+    readSpy.mockImplementation(async () => reply({ keepDays: 30, keepCount: 8 }));
+    await mount({ open: false });
+    expect(policy().getAttribute("aria-expanded")).toBe("false");
+    expect(policy().hasAttribute("aria-controls")).toBe(false);
+    expect(policy().querySelector(".history-policy-name")?.textContent).toBe("留存策略");
+    expect(policy().querySelector(".history-policy-state")?.textContent).toBe("保留最近 30 天 · 最多保留 8 棵任务树");
+    expect(host.querySelector(".history-panel")).toBeNull();
+    expect(host.querySelector(".retention-row")).toBeNull();
+    expect(host.querySelectorAll(".arow")).toHaveLength(3);
+  });
+
+  it("都没开启时小结写“未开启”；服务端的值读回来之前开合钮上不写小结（不编一个）", async () => {
+    let release!: (response: RetentionResponse) => void;
+    readSpy.mockImplementation(() => new Promise<RetentionResponse>((resolve) => (release = resolve)));
+    await mount({ open: false });
+    expect(host.querySelector(".history-policy-state")).toBeNull();
+    await act(async () => {
+      release(reply(none));
+      await tick();
+    });
+    expect(host.querySelector(".history-policy-state")?.textContent).toBe("未开启");
+  });
+
+  it("点开合钮展开：表单摊在标题行与列表之间，列表仍在下面；再点收起", async () => {
+    await mount({ open: false });
+    click(policy());
+    expect(policy().getAttribute("aria-expanded")).toBe("true");
+    const panel = host.querySelector(".history-panel")!;
+    expect(policy().getAttribute("aria-controls")).toBe(panel.id);
+    expect(panel.querySelectorAll(".retention-row")).toHaveLength(2);
+    // 先标题行，再留存策略，再说明，最后是列表。
+    const order = [".history-head", ".history-panel", ".history-note", ".alist"].map((selector) => host.querySelector(selector)!);
+    for (let index = 1; index < order.length; index++) {
+      expect(order[index - 1]!.compareDocumentPosition(order[index]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    expect(host.querySelectorAll(".arow")).toHaveLength(3);
+
+    click(policy());
+    expect(host.querySelector(".history-panel")).toBeNull();
+    expect(policy().getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("展开着改留存时，列表不动：行还是那几行", async () => {
     await mount();
-    const note = host.querySelector(".setting-note")?.textContent;
-    expect(note).toBe("2 个未归档，3 个已归档。已归档的会话不再出现在画布、侧栏与列表里；记录原样保留，随时可以取消归档。");
-    const view = [...host.querySelectorAll("button")].find((button) => button.textContent === "查看已归档");
-    expect(view).toBeDefined();
-    click(view);
+    const before = [...host.querySelectorAll(".arow")];
+    click(toggle("keepDays"));
+    type(box("keepDays"), "7");
+    leave(box("keepDays"));
+    expect(sent()).toEqual([{ keepDays: 7, keepCount: null }]);
+    await answer(0, reply({ keepDays: 7, keepCount: null }));
+    expect([...host.querySelectorAll(".arow")]).toEqual(before);
+  });
+
+  it("在设置窗口里点一行：进入聚焦页，设置窗口随之关闭", async () => {
+    await act(async () => {
+      store.set({ settings: { open: true, section: "history" } });
+      root.render(<SettingsWindow />);
+    });
+    await act(async () => {
+      await tick();
+    });
+    const body = document.body.querySelector<HTMLElement>(".settings-body")!;
+    // 列表在设置窗口自己的滚动区里，不另起滚动容器。
+    expect(body.querySelector(".alist")).not.toBeNull();
+    const first = [...body.querySelectorAll<HTMLElement>(".arow")].find((candidate) => candidate.querySelector(".arow-title")?.textContent === "甲")!;
+    act(() => first.click());
+    expect(location.hash).toBe("#/s/x");
     expect(store.get().settings.open).toBe(false);
-    expect(location.hash).toBe("#/archived");
   });
 
   // ───────────────────────── 读取 ─────────────────────────
@@ -298,7 +394,8 @@ describe("设置 · 历史（HistorySection）", () => {
     await act(async () => {
       await tick();
     });
-    // 设置窗口是挂在 body 上的 portal，所以从 body 查。
+    // 设置窗口是挂在 body 上的 portal，所以从 body 查；留存策略默认收起，先展开。
+    act(() => document.body.querySelector<HTMLButtonElement>(".history-policy")!.click());
     const field = document.body.querySelector<HTMLInputElement>('.retention-row[data-field="keepDays"] input.retention-field')!;
     expect(field.value).toBe("30");
     act(() => field.focus());

@@ -1,12 +1,13 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { formatCount } from "@shared/format";
-import { shareText, squareRing, squareRingArcs, type UsageBreakdown, type UsagePart, type UsageRole } from "../lib/usage";
+import { ringArcs, shareText, type UsageBreakdown, type UsagePart, type UsageRole } from "../lib/usage";
 import { useT } from "../lib/useT";
 
 const SIZE = 96;
 const STROKE = 6;
-/** 方环的路径与一周的长度：中心线 6 到 90、外沿 3 到 93、内框 78 见方（sidebar.css 里的 .usage-total 比内框小一圈）。 */
-const RING = squareRing(SIZE, STROKE);
+const CENTER = SIZE / 2;
+const RADIUS = CENTER - STROKE;
+const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 /** 相邻两段之间的缺口，和画布里卡片的“缺口”是同一种语言。 */
 const GAP = 2;
 /** 占比再小的段也至少画这么长，免得 0.2% 的一段看不见。 */
@@ -19,16 +20,15 @@ function labelKey(part: UsagePart): string {
 }
 
 /**
- * 用量环（方环）：一周是全部 token（输入 + 输出），从上边中点出发，按 缓存命中 / 新输入 / 推理 / 其余输出 顺时针切开，色阶由浅到深。
- * 每一段都是同一条方形路径上的一截虚线：平头、拐角是尖角，缺口不落在拐角上（见 lib/usage.ts 的 clearCorners）。
+ * 用量环的一周是全部 token（输入 + 输出），从 12 点钟出发，按 缓存命中 / 新输入 / 推理 / 其余输出 顺时针切开，色阶由浅到深。
  * 环只给比例的直觉；精确数字在图例里，完整数字和占比在悬停提示里。图例与环互相联动高亮。
  */
 export function UsageRing({ breakdown }: { breakdown: UsageBreakdown }): ReactNode {
   const t = useT();
   const [hot, setHot] = useState<UsageRole | undefined>();
-  const arcs = squareRingArcs(
+  const arcs = ringArcs(
     breakdown.parts.map((part) => part.share),
-    RING,
+    CIRCUMFERENCE,
     { gap: GAP, minArc: MIN_ARC },
   );
   const exact = new Intl.NumberFormat();
@@ -38,24 +38,30 @@ export function UsageRing({ breakdown }: { breakdown: UsageBreakdown }): ReactNo
   return (
     <div className="usage" data-hot={hot}>
       <div className="usage-figure">
-        <svg className="usage-ring" viewBox={`0 0 ${SIZE} ${SIZE}`} width={SIZE} height={SIZE} aria-hidden="true" style={{ "--usage-perimeter": RING.length } as CSSProperties}>
-          {breakdown.parts.map((part, index) => {
-            const arc = arcs[index]!;
-            return (
-              <path
-                key={part.role}
-                className="usage-seg"
-                data-seg={part.role}
-                data-dim={hot !== undefined && hot !== part.role ? "" : undefined}
-                data-tip={tipOf(part)}
-                d={RING.d}
-                fill="none"
-                strokeWidth={STROKE}
-                style={{ strokeDasharray: `${arc.length} ${RING.length - arc.length}`, strokeDashoffset: -arc.offset }}
-                {...hover(part.role)}
-              />
-            );
-          })}
+        <svg className="usage-ring" viewBox={`0 0 ${SIZE} ${SIZE}`} width={SIZE} height={SIZE} aria-hidden="true" style={{ "--usage-perimeter": CIRCUMFERENCE } as CSSProperties}>
+          <g transform={`rotate(-90 ${CENTER} ${CENTER})`}>
+            {breakdown.parts.map((part, index) => {
+              const arc = arcs[index]!;
+              return (
+                <circle
+                  key={part.role}
+                  className="usage-seg"
+                  data-seg={part.role}
+                  data-dim={hot !== undefined && hot !== part.role ? "" : undefined}
+                  data-tip={tipOf(part)}
+                  cx={CENTER}
+                  cy={CENTER}
+                  r={RADIUS}
+                  pathLength={CIRCUMFERENCE}
+                  fill="none"
+                  strokeWidth={STROKE}
+                  strokeLinecap="butt"
+                  style={{ strokeDasharray: `${arc.length} ${CIRCUMFERENCE - arc.length}`, strokeDashoffset: -arc.offset }}
+                  {...hover(part.role)}
+                />
+              );
+            })}
+          </g>
         </svg>
         <div className="usage-total" data-tip={t("usage.totalTip", { tokens: exact.format(breakdown.total) })}>
           <span className="usage-total-value">{formatCount(breakdown.total)}</span>

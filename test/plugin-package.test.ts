@@ -258,6 +258,11 @@ describe("Third-party notices (dist/THIRD-PARTY-NOTICES.txt)", () => {
     expect(text).toContain(readFileSync(join(root, "NOTICE"), "utf8").replace(/\r\n/g, "\n").trim());
     expect(text).toContain("TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION"); // Apache-2.0（vendor/mosoo-agent-driver）
     expect(text).toContain("SIL OPEN FONT LICENSE Version 1.1");
+    for (const name of ["THINKING-ORBS-TS-MIT.txt", "THINKING-ORBS-SWIFT-MIT.txt"]) {
+      const original = readFileSync(join(root, "src", "web", "public", "licenses", name), "utf8");
+      expect(text).toContain(original.replace(/\r\n/g, "\n").trim());
+      expect(readFileSync(join(root, "dist", "web", "licenses", name), "utf8")).toBe(original);
+    }
   });
 
   it("is in step with the pinned versions of the libraries that get bundled (rebuild with `npm run build` when this fails)", () => {

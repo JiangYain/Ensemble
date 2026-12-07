@@ -157,10 +157,13 @@ export function shortenPath(path, max = 52) {
   return `${sliceHead(path, Math.max(3, room))}…${sliceTail(path, name.length + 1)}`;
 }
 
+/** 首字母大写拼不出品牌写法的执行端（与 src/mcp/format.ts 的 HARNESS_BRAND_NAMES 逐项相同；agy 是 Antigravity CLI 的命令名）。 */
+const HARNESS_BRAND_NAMES = { dsh: "DSH", agy: "Antigravity CLI" };
+
 /** 执行端的显示名：与 MCP 输出里 `[Codex]` 那一栏同一种写法（模拟的执行端会注明）。 */
 export function harnessLabel(summary) {
   const harness = String(summary.harness ?? "harness");
-  const name = harness === "dsh" ? "DSH" : harness.charAt(0).toUpperCase() + harness.slice(1);
+  const name = HARNESS_BRAND_NAMES[harness] ?? harness.charAt(0).toUpperCase() + harness.slice(1);
   return summary.runtime === "fixture" ? `${name} (simulated)` : name;
 }
 

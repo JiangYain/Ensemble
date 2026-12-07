@@ -18,12 +18,12 @@ export function registerStatusTool(server: McpServer, deps: StatusToolDeps): voi
       title: "Show delegated sessions",
       description:
         "List delegated sessions with their state, current activity and progress, plus `attention:` lines for anything worth a look (no events for minutes, a tool with no news for a long time, a very long run, two sessions writing one file, an unconfirmed message), and a `question` block for each question a session is waiting on (answer it with `send`). Defaults to the sessions you started in this conversation. Prefer `wait` over polling this. " +
-        "Archived sessions (finished ones the user or a retention policy moved out of the default view; their history is kept and `read` still works on them) are left out unless you pass `includeArchived` or name them in `sessionIds`; the reply says how many were left out.",
+        "Archived sessions (finished or idle ones the user or a retention policy moved out of the default view; their history is kept and `read` still works on them) are left out unless you pass `includeArchived` or name them in `sessionIds`; the reply says how many were left out.",
       inputSchema: {
         sessionIds: z.array(z.string().max(100)).max(50).optional().describe("Only these sessions (archived ones are returned too, marked archived)."),
         scope: z.enum(["mine", "all"]).optional().describe("mine (default): sessions started from this conversation. all: every session in Ensemble."),
         includeArchived: z.boolean().optional().describe("Also list archived sessions. Default false: they are left out and the reply states how many."),
-        detail: z.boolean().optional().describe("Include model, access, workspace and latest output for each session."),
+        detail: z.boolean().optional().describe("Include model (followed by `Fast` only when the harness reports the session really runs in Fast), access, workspace and latest output for each session."),
         conversationId: conversationIdField,
       },
       annotations: { title: "Session status", readOnlyHint: true, openWorldHint: false },
@@ -52,7 +52,7 @@ export function registerStatusTool(server: McpServer, deps: StatusToolDeps): voi
           ...(missing.length > 0 ? [`Not found: ${missing.join(", ")}`] : []),
           `Panel: ${panel}`,
           ...(omitted > 0
-            ? [`Not listed: ${omitted} archived session${omitted === 1 ? "" : "s"} (finished sessions moved out of the default view; their history is kept and \`read\` still works on them). Pass \`includeArchived: true\` to list them.`]
+            ? [`Not listed: ${omitted} archived session${omitted === 1 ? "" : "s"} (finished or idle sessions moved out of the default view; their history is kept and \`read\` still works on them). Pass \`includeArchived: true\` to list them.`]
             : []),
         ].join("\n");
         // 来源只有桥进程级别的身份、名下在跑的会话又分散在不同目录时，提醒这个来源可能被多个对话共用（见 renderSharedOriginHint）。

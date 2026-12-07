@@ -2,8 +2,11 @@
 
 /* ───────────────────────── 分段控件 ───────────────────────── */
 
-/* 外框与按钮都是直角：2px 的内边距把按钮从外框里托出来，选中的按钮是外框里的一块实色。 */
+/* 外框与按钮都是直角：2px 的内边距把按钮从外框里托出来，选中的那一格是外框里的一块实色。
+   这一块是外框里的一个滑块（.segmented-mark，见 components/SegmentedMark.tsx），在按钮文字的下面；选中的按钮自己不画底，换选中时它滑到新的一格。
+   外框是滑块的定位容器（滑块的 left / top 取自按钮的 offsetLeft / offsetTop）。 */
 .segmented {
+  position: relative;
   display: inline-flex;
   flex: none;
   gap: 2px;
@@ -11,7 +14,9 @@
   background: rgba(0, 0, 0, 0.24);
 }
 
+/* 按钮与滑块同为定位元素：滑块是外框的第一个子元素，按钮排在它后面，所以文字与焦点环都盖在滑块上面（靠文档顺序，不用 z-index）。 */
 .segmented button {
+  position: relative;
   height: 26px;
   padding: 0 11px 2px;
   color: var(--text-3);
@@ -27,19 +32,56 @@
 }
 
 .segmented button[data-active] {
-  background: #484848;
   color: var(--text);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 .segmented button:disabled {
   color: var(--text-4);
 }
 
+/* 选中格下面的那一块实色：位置与大小由脚本写在 style 上（left / top / width / height），这里只管颜色、层次与过渡。
+   平时没有过渡：首次出现、只是按钮变宽变窄（换语言）时它直接贴合；只有“选中换了一格”时脚本才给它加 data-glide，过渡才走。
+   过渡的是布局属性而不是 transform：动画图层会让压在它上面的文字从 LCD 抗锯齿变灰度（理由见 components/railGlide.ts）。
+   没有选中的格（脚本没给 data-show）时不显示。减弱动效时直接到位。 */
+.segmented-mark {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: none;
+  background: #484848;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  pointer-events: none;
+}
+
+.segmented-mark[data-show] {
+  display: block;
+}
+
+.segmented-mark[data-glide] {
+  transition:
+    left var(--dur) var(--ease-out),
+    top var(--dur) var(--ease-out),
+    width var(--dur) var(--ease-out),
+    height var(--dur) var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .segmented-mark[data-glide] {
+    transition: none;
+  }
+}
+
 /* ───────────────────────── 提示 / 菜单 / 通知 ───────────────────────── */
 
+/*
+ * 位置（left / top）与放不下时的 max-width / max-height 由 lib/floating.ts 在打开期间持续写进元素的 style：
+ * 这里的 left / top 只是“还没算出来之前”的起点（0, 0），max-width 340px 是上限（算出的可用宽度更小时以它为准）。
+ * 提示框保持无箭头的直角框；文案长到可用高度放不下时在框内纵向滚动（组件加 data-scroll），这时它才接收指针，鼠标移上去读完才收起。
+ */
 .tip {
   position: fixed;
+  left: 0;
+  top: 0;
   z-index: var(--z-tip);
   max-width: 340px;
   padding: 7px 10px 8px;
@@ -50,6 +92,8 @@
   line-height: 1.5;
   white-space: pre-line;
   overflow-wrap: anywhere;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   pointer-events: none;
   opacity: 0;
   transform: translateY(3px);
@@ -61,13 +105,20 @@
   transform: none;
 }
 
+.tip[data-scroll] {
+  pointer-events: auto;
+}
+
+/* 位置（left / top / max-height / transform-origin）同样由 lib/floating.ts 写进元素的 style；max-width 是 CSS 上限，可用宽度更小时由脚本收窄。 */
 .menu {
   position: fixed;
+  left: 0;
+  top: 0;
   z-index: var(--z-menu);
   min-width: 224px;
-  /* 宿主侧栏窄到 320px 时，菜单也不能比视口宽。 */
-  max-width: min(320px, calc(100vw - 16px));
-  /* 弹层把 max-height 限制在视口之内（矮窗口）时，由菜单自己内部滚动，不被截断。 */
+  /* 宿主侧栏窄到 320px 时，菜单也不能比视口（两侧各留 16px 安全边距）宽。 */
+  max-width: min(320px, calc(100vw - 32px));
+  /* 弹层把 max-height 限制在可用高度之内（矮窗口）时，由菜单自己内部滚动，不被截断。 */
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 5px;
@@ -82,6 +133,12 @@
 .menu[data-ready] {
   opacity: 1;
   transform: none;
+}
+
+/* 外面发生了真实滚动、锚点被遮住或滚出裁剪区：淡出收起（Menu.tsx 过 140ms 再卸载），淡出期间不再接收指针。写在 [data-ready] 之后，同优先级时它赢。 */
+.menu[data-leaving] {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .menu-item {

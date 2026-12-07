@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { replay, toSummary } from "@shared/projection";
 import { EventLog, TEST_CAPABILITIES } from "@shared/testing";
-import type { Capabilities, SessionSummary } from "@shared/types";
+import type { Capabilities, SessionSummary, SteerMode, Verification } from "@shared/types";
 import { api, ApiError } from "../lib/api";
 import { setLang, store } from "../lib/app";
 import { onFollowLatest } from "../lib/reveal";
@@ -30,7 +30,7 @@ function summaryOf(phase: Phase, options: { id?: string; capabilities?: Capabili
 }
 
 const noSteer: Capabilities = { ...TEST_CAPABILITIES, steer: { support: "no", mode: "none", verification: "none" } };
-const declaredSteer: Capabilities = { ...TEST_CAPABILITIES, steer: { support: "yes", mode: "turn_boundary", verification: "declared" } };
+const steerWith = (verification: Verification, mode: SteerMode): Capabilities => ({ ...TEST_CAPABILITIES, steer: { support: "yes", mode, verification } });
 
 const response = (summary: SessionSummary) => ({ messageId: "msg_new", kind: "steer" as const, stage: "recorded" as const, summary });
 
@@ -210,22 +210,41 @@ describe("干预输入", () => {
       expect(radios()[1]!.getAttribute("aria-checked")).toBe("true");
     });
 
-    it("能力注记：已实测的纠偏带对勾和投递方式（悬停说明都在）；仅文档声明用另一种说法且没有对勾；排队时只剩“运行结束后”", () => {
-      render(summaryOf("running"));
+    it("底栏只说投递时机：不论能力是 live、declared 还是 none，都不出现“已实测 / 仅文档声明 / 未验证”及其悬停说明；排队时只剩“运行结束后”", () => {
       const notes = (): HTMLElement[] => [...host.querySelectorAll<HTMLElement>(".cap-note")];
-      expect(notes().map((note) => note.textContent)).toEqual(["已实测", "立即交付"]);
-      expect(notes()[0]!.getAttribute("data-tip")).toBe("已在这台机器上用真实执行端验证过。");
-      expect(notes()[0]!.getAttribute("data-tone")).toBe("ok");
-      expect(notes()[0]!.querySelector("svg")).not.toBeNull();
+      const bar = (): string => host.querySelector(".composer-bar")?.textContent ?? "";
+      const cases: Array<{ verification: Verification; mode: SteerMode; label: string }> = [
+        { verification: "live", mode: "immediate", label: "立即交付" },
+        { verification: "declared", mode: "turn_boundary", label: "回合结束处理" },
+        { verification: "none", mode: "immediate", label: "立即交付" },
+      ];
+      for (const { verification, mode, label } of cases) {
+        render(summaryOf("running", { capabilities: steerWith(verification, mode) }));
+        expect(notes().map((note) => note.textContent), verification).toEqual([label]);
+        // 只有投递时机这一条：没有验证状态的色调、没有对勾，也没有“已在这台机器上验证过”之类的悬停说明。
+        expect(notes()[0]!.getAttribute("data-kind"), verification).toBe("delivery");
+        expect(notes()[0]!.hasAttribute("data-tone"), verification).toBe(false);
+        expect(notes()[0]!.hasAttribute("data-tip"), verification).toBe(false);
+        expect(host.querySelector(".composer-meta")?.children, verification).toHaveLength(1);
+        for (const word of ["已实测", "仅文档声明", "未验证", "验证"]) expect(bar(), `${verification}:${word}`).not.toContain(word);
 
-      render(summaryOf("running", { capabilities: declaredSteer }));
-      expect(notes().map((note) => note.textContent)).toEqual(["仅文档声明", "回合结束处理"]);
-      expect(notes()[0]!.getAttribute("data-tip")).toBe("根据文档或源码声明，尚未在这台机器上验证。");
-      expect(notes()[0]!.getAttribute("data-tone")).toBe("amber");
-      expect(notes()[0]!.querySelector("svg")).toBeNull();
+        // 切到排队：投递时机变成“运行结束后”，同样没有验证状态。
+        act(() => radios()[1]!.click());
+        expect(notes().map((note) => note.textContent), verification).toEqual(["运行结束后"]);
+        for (const word of ["已实测", "仅文档声明", "未验证", "验证"]) expect(bar(), `${verification}:queue:${word}`).not.toContain(word);
+        // 换下一组能力前切回默认的“纠偏”，免得选择被带到下一轮渲染里。
+        act(() => radios()[0]!.click());
+      }
+    });
 
-      act(() => radios()[1]!.click());
-      expect(notes().map((note) => note.textContent)).toEqual(["运行结束后"]);
+    it("英文界面的底栏同样只有投递时机，没有 Verified live / Docs only / Unverified", () => {
+      setLang("en");
+      for (const verification of ["live", "declared", "none"] as const) {
+        render(summaryOf("running", { capabilities: steerWith(verification, "turn_boundary") }));
+        expect([...host.querySelectorAll(".cap-note")].map((note) => note.textContent), verification).toEqual(["At turn boundary"]);
+        const bar = host.querySelector(".composer-bar")?.textContent ?? "";
+        for (const word of ["Verified", "Docs only", "Unverified"]) expect(bar, `${verification}:${word}`).not.toContain(word);
+      }
     });
 
     it("执行端不能在运行中纠偏：不摆只有一格的开关，只有一个“排队”标签并说明原因，发送按排队走", async () => {

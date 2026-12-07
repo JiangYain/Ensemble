@@ -5,7 +5,7 @@
 
 import type { SessionSummary } from "@shared/types";
 import type { Point } from "./arrival-slots";
-import type { LayoutOptions, SceneLayout } from "./layout";
+import { boundsOf, type LayoutOptions, type SceneLayout } from "./layout";
 import { node, session } from "./layout.fixtures";
 import type { Rect } from "./placement";
 
@@ -13,6 +13,13 @@ export const DESK: LayoutOptions = { area: { w: 1088, h: 610 }, grid: true, hide
 export const NARROW: LayoutOptions = { area: { w: 720, h: 1000 }, grid: true, hideContextNodes: true };
 /** 宿主浏览器侧栏那样窄的区域：卡片用紧凑尺寸。 */
 export const COMPACT: LayoutOptions = { area: { w: 288, h: 544 }, grid: true, hideContextNodes: true };
+
+/** 构造“已有卡仍在原位”的候选布局，让让位规则的测试只改变新卡的落点。 */
+export function withStationaryCards(plan: SceneLayout, before: SceneLayout): SceneLayout {
+  const known = new Map(before.nodes.map((n) => [n.id, n]));
+  const nodes = plan.nodes.map((n) => known.get(n.id) ?? n);
+  return { ...plan, nodes, bounds: boundsOf(nodes) };
+}
 
 /** `n` 个根会话（创建先后从 `from` 起，id 是 `前缀` 加序号）。 */
 export const roots = (key: string, n: number, from = 1, prefix = "r"): SessionSummary[] => Array.from({ length: n }, (_, i) => session(`${prefix}${i + 1}`, key, from + i));

@@ -21,6 +21,8 @@ export interface WantedDelegation {
   /** 已经过模型把关的结果：可以是“没指定”。 */
   model: string | undefined;
   effort: string | undefined;
+  /** 解析后的 Fast 请求：Codex 是 true / false，其他执行端没有。 */
+  fast?: boolean | undefined;
   access: AccessLevel;
   context: readonly ContextItem[];
   parentSessionId: SessionId | undefined;
@@ -72,6 +74,8 @@ export function findDuplicateDelegation(hub: Pick<EventHub, "hotIds" | "state">,
     if (meta.task.text !== wanted.task || !sameParentSet(parentIdsOf(meta), parents) || pathKey(meta.cwd) !== cwd) continue;
     const settled = effectiveChoice(info, meta.model?.requested, meta.effort);
     if (settled.model !== effective.model || settled.effort !== effective.effort) continue;
+    // 标准速度与 Fast 不是同一个委派；没有记录（老会话、非 Codex）等同标准。
+    if ((meta.requestedFast ?? false) !== (wanted.fast ?? false)) continue;
     if (!STANDING.has(derivePhase(state))) continue;
     const run = state.runs.find((candidate) => candidate.trigger === "task");
     if (!run) continue;

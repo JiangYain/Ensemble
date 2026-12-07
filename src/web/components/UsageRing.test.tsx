@@ -1,18 +1,21 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { setLang } from "../lib/app";
 import { usageBreakdown } from "../lib/usage";
 import { UsageRing } from "./UsageRing";
 
-/** 真实运行的量级：缓存占输入的绝大部分，推理占输出的绝大部分。 */
-const SAMPLE = { inputTokens: 6_300_000, cachedTokens: 6_200_000, outputTokens: 218_000, reasoningTokens: 201_000 };
+const SAMPLE = { inputTokens: 770_000, cachedTokens: 551_000, outputTokens: 147_000, reasoningTokens: 118_000 };
+const ROLES = ["cached", "input", "reasoning", "output"];
+const CIRCUMFERENCE = 2 * Math.PI * 42;
 
-function renderRing(usage: Parameters<typeof usageBreakdown>[0], body: (host: HTMLElement) => void): void {
+function renderRing(
+  body: (host: HTMLElement) => void,
+  { usage = SAMPLE, lang = "zh" }: { usage?: Parameters<typeof usageBreakdown>[0]; lang?: "zh" | "en" } = {},
+): void {
   const breakdown = usageBreakdown(usage);
   if (!breakdown) throw new Error("no breakdown for this usage");
-  setLang("zh");
+  setLang(lang);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.createElement("div");
   document.body.append(host);
@@ -27,69 +30,107 @@ function renderRing(usage: Parameters<typeof usageBreakdown>[0], body: (host: HT
   }
 }
 
-/** 每一段的虚线：一段可见的长度、其余的长度、起点离环起点的距离（dashoffset 取反；写成 0 - x，免得得到 -0）。 */
 function dashesOf(host: HTMLElement): Array<{ length: number; rest: number; offset: number }> {
-  return [...host.querySelectorAll<SVGPathElement>("path.usage-seg")].map((seg) => {
-    const [length, rest] = seg.style.getPropertyValue("stroke-dasharray").split(/\s+/).map(Number);
-    return { length: length!, rest: rest!, offset: 0 - Number(seg.style.getPropertyValue("stroke-dashoffset")) };
+  return [...host.querySelectorAll<SVGCircleElement>(".usage-seg")].map((seg) => {
+    const [length, rest] = seg.style.strokeDasharray.split(/[,\s]+/).map(Number);
+    return { length: length!, rest: rest!, offset: 0 - Number(seg.style.strokeDashoffset) };
   });
 }
 
-describe("UsageRing（方环）", () => {
-  it("每一段都是同一条方形路径上的一截，按图例的顺序，没有任何圆", () => {
-    renderRing(SAMPLE, (host) => {
+function pointer(target: Element, type: "pointerover" | "pointerout"): void {
+  act(() => { target.dispatchEvent(new PointerEvent(type, { bubbles: true })); });
+}
+
+describe("UsageRing", () => {
+  it("从 12 点钟顺时针画平头圆弧，顺序与读屏可读的图例一致", () => {
+    renderRing((host) => {
       const svg = host.querySelector("svg.usage-ring")!;
       expect(svg.getAttribute("aria-hidden")).toBe("true");
       expect(svg.getAttribute("viewBox")).toBe("0 0 96 96");
-      expect(svg.querySelectorAll("circle, ellipse")).toHaveLength(0);
-      const segs = [...svg.querySelectorAll(".usage-seg")];
-      expect(segs.map((seg) => seg.tagName.toLowerCase())).toEqual(["path", "path", "path", "path"]);
-      expect(segs.map((seg) => seg.getAttribute("data-seg"))).toEqual(["cached", "input", "reasoning", "output"]);
+      expect([svg.getAttribute("width"), svg.getAttribute("height")]).toEqual(["96", "96"]);
+      const segs = [...svg.querySelectorAll("circle.usage-seg")];
+      expect(segs.map((seg) => seg.getAttribute("data-seg"))).toEqual(ROLES);
       for (const seg of segs) {
-        expect(seg.getAttribute("d")).toBe("M48 6 H90 V90 H6 V6 H48");
+        expect(seg.parentElement?.getAttribute("transform")).toBe("rotate(-90 48 48)");
+        expect(["cx", "cy", "r"].map((attr) => seg.getAttribute(attr))).toEqual(["48", "48", "42"]);
+        expect(Number(seg.getAttribute("pathLength"))).toBeCloseTo(CIRCUMFERENCE, 10);
         expect(seg.getAttribute("stroke-width")).toBe("6");
+        expect(seg.getAttribute("stroke-linecap")).toBe("butt");
         expect(seg.getAttribute("fill")).toBe("none");
+      }
+      const legend = host.querySelector("ul.usage-legend")!;
+      expect(legend.closest('[aria-hidden="true"]')).toBeNull();
+      expect([...legend.querySelectorAll("li .usage-swatch")].map((swatch) => swatch.getAttribute("data-seg"))).toEqual(ROLES);
+      expect([...legend.querySelectorAll(".usage-label")].map((label) => label.textContent)).toEqual(["缓存命中", "新输入", "推理", "其余输出"]);
+    });
+  });
+
+  it("扣除四个 2px 缺口后，按 token 占比分配弧长", () => {
+    renderRing((host) => {
+      const dashes = dashesOf(host);
+      const tokens = [551_000, 219_000, 118_000, 29_000];
+      const painted = CIRCUMFERENCE - tokens.length * 2;
+      expect(dashes).toHaveLength(tokens.length);
+      expect(dashes[0]?.offset).toBe(0);
+      dashes.forEach((dash, index) => {
+        expect(dash.length / painted).toBeCloseTo(tokens[index]! / 917_000, 8);
+        expect(dash.length + dash.rest).toBeCloseTo(CIRCUMFERENCE, 8);
+        const next = dashes[index + 1]?.offset ?? CIRCUMFERENCE;
+        expect(next - (dash.offset + dash.length)).toBeCloseTo(2, 8);
+      });
+    });
+  });
+
+  it("两段不足 0.1% 时分别画最短弧，图例和提示仍显示各自的用量", () => {
+    renderRing((host) => {
+      const tiny = [
+        { role: "reasoning", label: "推理", tokens: 18 },
+        { role: "output", label: "其余输出", tokens: 7 },
+      ] as const;
+      expect(dashesOf(host).slice(2).map(({ length }) => length)).toEqual([1.6, 1.6]);
+      for (const { role, label, tokens } of tiny) {
+        const seg = host.querySelector(`.usage-seg[data-seg="${role}"]`)!;
+        const row = host.querySelector(`.usage-swatch[data-seg="${role}"]`)!.closest("li")!;
+        const tip = `${label}\n${new Intl.NumberFormat().format(tokens)} tokens · <0.1%`;
+        expect(row.querySelector(".usage-value")?.textContent).toBe(String(tokens));
+        expect(seg.getAttribute("data-tip")).toBe(tip);
+        expect(row.getAttribute("data-tip")).toBe(tip);
+      }
+    }, { usage: { inputTokens: 37_000, cachedTokens: 15_000, outputTokens: 25, reasoningTokens: 18 } });
+  });
+
+  it("只有一段时画满整圈", () => {
+    renderRing((host) => {
+      expect(dashesOf(host)).toEqual([{ length: CIRCUMFERENCE, rest: 0, offset: 0 }]);
+    }, { usage: { inputTokens: 100, cachedTokens: 100, outputTokens: 0 } });
+  });
+
+  it("依次悬停环和图例时，相应的段保持高亮，其余段淡化，移出时清除", () => {
+    renderRing((host) => {
+      const seg = host.querySelector(".usage-seg[data-seg='input']")!;
+      const row = host.querySelector(".usage-swatch[data-seg='input']")!.closest("li")!;
+      const tip = "新输入\n" + new Intl.NumberFormat().format(219_000) + " tokens · 24%";
+      expect(seg.getAttribute("data-tip")).toBe(tip);
+      expect(row.getAttribute("data-tip")).toBe(tip);
+      for (const target of [seg, row]) {
+        pointer(target, "pointerover");
+        expect(host.querySelector(".usage")?.getAttribute("data-hot")).toBe("input");
+        expect([...host.querySelectorAll(".usage-row[data-active]")]).toEqual([row]);
+        const dimmed = [...host.querySelectorAll(".usage-seg[data-dim]")];
+        expect(dimmed.map((part) => part.getAttribute("data-seg"))).toEqual(["cached", "reasoning", "output"]);
+        pointer(target, "pointerout");
+        expect(host.querySelectorAll("[data-hot], [data-dim], [data-active]")).toHaveLength(0);
       }
     });
   });
 
-  it("各段在一周上首尾相接：每段的可见长度加上其余等于一周（336），后一段从前一段结束后的缺口之后开始", () => {
-    renderRing(SAMPLE, (host) => {
-      const dashes = dashesOf(host);
-      expect(dashes).toHaveLength(4);
-      for (const dash of dashes) expect(dash.length + dash.rest).toBeCloseTo(336, 6);
-      expect(dashes[0]?.offset).toBeCloseTo(0, 9);
-      dashes.slice(1).forEach((dash, index) => {
-        const before = dashes[index]!;
-        expect(dash.offset - (before.offset + before.length), `第 ${index + 1} 个缺口`).toBeCloseTo(2, 6);
-      });
-      // 最后一段结束后还留着一个缺口，才回到起点。
-      const last = dashes[3]!;
-      expect(last.offset + last.length + 2).toBeCloseTo(336, 6);
-    });
-  });
-
-  it("按比例缺口会落在拐角上时，缺口被挪开：13% 的一段本来在 43.16 结束（压着右上角 42），现在在 45", () => {
-    // 缓存 13、其余输出 87：两段，占比 0.13 与 0.87；一周 336 扣掉两个缺口，第一段按比例是 43.16。
-    renderRing({ inputTokens: 13, cachedTokens: 13, outputTokens: 87 }, (host) => {
-      const [first, second] = dashesOf(host);
-      expect(first?.length).toBeCloseTo(45, 9);
-      expect(second?.offset).toBeCloseTo(47, 9);
-      expect((second?.offset ?? 0) - ((first?.offset ?? 0) + (first?.length ?? 0))).toBeCloseTo(2, 9);
-    });
-  });
-
-  it("只有一段时是完整的一周，没有缺口", () => {
-    renderRing({ inputTokens: 100, cachedTokens: 100, outputTokens: 0 }, (host) => {
-      expect(dashesOf(host)).toEqual([{ length: 336, rest: 0, offset: 0 }]);
-    });
-  });
-
-  it("入场动画读的自定义属性就是组件写在 svg 上的那一个，它的值是一周的长度", () => {
-    const css = readFileSync("src/web/styles/sidebar.css", "utf8");
-    expect(css).toMatch(/@keyframes usage-draw\s*\{\s*from\s*\{\s*stroke-dasharray:\s*0 var\(--usage-perimeter\)/);
-    renderRing(SAMPLE, (host) => {
-      expect(host.querySelector<SVGElement>("svg.usage-ring")!.style.getPropertyValue("--usage-perimeter")).toBe("336");
-    });
+  it.each([["zh", "总计"], ["en", "Total"]] as const)("总数和 %s 标签可读，悬停提供完整数字", (lang, label) => {
+    renderRing((host) => {
+      const total = host.querySelector(".usage-total")!;
+      expect(total.closest('[aria-hidden="true"]')).toBeNull();
+      expect(total.querySelector(".usage-total-value")?.textContent).toBe("917k");
+      expect(total.querySelector(".usage-total-label")?.textContent).toBe(label);
+      expect(total.getAttribute("data-tip")).toContain(new Intl.NumberFormat().format(917_000));
+    }, { lang });
   });
 });

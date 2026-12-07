@@ -32,6 +32,7 @@ describe("tool catalogue", () => {
     const harness = (delegate.inputSchema.properties as Record<string, { enum?: string[] }>)["harness"];
     expect(harness?.enum).toContain("claude");
     expect(harness?.enum).toContain("opencode");
+    expect(harness?.enum).toContain("agy");
     expect(tools.find((tool) => tool.name === "wait")?.annotations?.readOnlyHint).toBe(true);
   });
 

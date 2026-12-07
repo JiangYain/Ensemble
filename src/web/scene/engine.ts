@@ -276,10 +276,10 @@ export class SceneEngine {
   readonly subscribeFill = this.fillSignal.subscribe;
 
   /** 记下一个空间的排布缩放；数值没变就不通知（重置两次、缩放相同，不该白白重排一遍）。 */
-  private setFill(space: string, zoom: number): void {
+  private setFill(space: string, zoom: number, needsPlan: boolean): void {
     if (this.fills.get(space) === zoom) return;
     this.fills.set(space, zoom);
-    this.held.reset();
+    if (needsPlan) this.held.reset();
     this.fillSignal.notify();
   }
 
@@ -325,15 +325,16 @@ export class SceneEngine {
    * - 参数存放与失效：`autoCap` 与 `fills` 都只在内存里（失效规则见 `fills` 的说明）；“适应”（`fit`）释放 `autoCap`、回到按内容取景，但不动排布。
    * - 撤销与减少动效：只有节点位置进撤销栈（Ctrl+Z 找回手动位置），相机不在历史里、撤销后原地不动（见 settled）；落定方式没变（`CameraRig.settle`：偏好减少动效时直接落定，否则走弹簧）。
    */
-  resetLayout(): void {
+  resetLayout(requested: SceneLayout | undefined = undefined): void {
     const keep = this.rig.target.k;
     this.placements.clear();
     this.mounted?.onPositions?.(false);
     this.rig.release(keep);
-    // 先用手头的规划整体重排并收好相机（排布缩放没变时 Overview 不会再给新规划）；缩放变了它随后按新缩放重算替换，两次取景同一个上限，不会来回跳。
-    const plan = this.held.reset() ?? this.layout;
+    const previous = this.held.reset();
+    const plan = requested ?? previous ?? this.layout;
     if (plan) this.setLayout(plan);
-    this.setFill(this.placements.space, keep);
+    // 有显式规划时先接住它的位置。后续的常规规划只更新数据与新到的卡片。
+    this.setFill(this.placements.space, keep, !requested);
   }
 
   // ───────────────────────── 相机 ─────────────────────────

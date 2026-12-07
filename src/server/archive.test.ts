@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { archiveSessions, archiveTreeOf, reviveSession, unarchiveSessions } from "./archive";
+import { seedReadyUnconfirmed } from "./archive.fixtures";
 import { lazyHub, NOW, seed, SpyStore, type Clock, type SessionFixture } from "./history-fixtures";
 import { silentLogger } from "./logger";
 
+// idle 是待命（ready）：用户决定它可以归档，与已结束的一样；消息没被确认的（waiting 是已完成加一条、idle_waiting 是待命加一条）不行。
 const FIXTURES: SessionFixture[] = [
   { id: "root" },
   { id: "kid", parent: "root" },
@@ -13,12 +15,21 @@ const FIXTURES: SessionFixture[] = [
   { id: "waiting", ending: "pending" },
   { id: "family" },
   { id: "family_busy", parent: "family", ending: "running" },
+  // 待命的上级、已结束的中间一代、待命的下级：整棵都能归档。
+  { id: "idle_family", ending: "ready" },
+  { id: "idle_kid", parent: "idle_family" },
+  { id: "idle_grandkid", parent: "idle_kid", depth: 2, ending: "ready" },
+  // 已结束的上级，名下有一个待命但消息没被确认的下级：整棵都不能归档。
+  { id: "held_family" },
 ];
 
-/** 把这些会话放进存储、启动一个懒加载的中枢（已结束的都是冷的）；之后的读写次数从零数起。 */
+/** 把这些会话放进存储、启动一个懒加载的中枢（已结束与待命的都是冷的）；之后的读写次数从零数起。 */
 async function started(fixtures: readonly SessionFixture[] = FIXTURES) {
   const store = new SpyStore();
   await seed(store, fixtures);
+  // 待命、且有一条消息没被确认：不算稳定，所以在中枢里是热的；它自己、以及它的上级一家都归档不了。
+  await seedReadyUnconfirmed(store, "idle_waiting");
+  await seedReadyUnconfirmed(store, "held_kid", { parent: "held_family" });
   const clock: Clock = { now: NOW };
   const hub = lazyHub(store, clock);
   await hub.load();
@@ -45,21 +56,88 @@ describe("archiveSessions", () => {
     expect(hub.isHot("root")).toBe(false);
   });
 
-  it("refuses what is still going on: a working session, a ready one and one with an unconfirmed message", async () => {
+  it("refuses what is still going on: a working session and any session with an unconfirmed message, standby or not", async () => {
     const { hub } = await started();
 
-    const result = await archiveSessions(hub, ["busy", "idle", "waiting", "ghost"], "user");
+    const result = await archiveSessions(hub, ["busy", "waiting", "idle_waiting", "ghost"], "user");
 
     expect(result).toEqual({
       changed: [],
       skipped: [
         { id: "busy", reason: "active" },
-        { id: "idle", reason: "active" },
         { id: "waiting", reason: "active" },
+        { id: "idle_waiting", reason: "active" },
         { id: "ghost", reason: "not_found" },
       ],
     });
     expect(hub.counts().archived).toBe(0);
+    expect(hub.summary("idle_waiting")).toMatchObject({ phase: "ready", messages: { pending: 1 } });
+  });
+
+  it("archives a session that is only on standby (ready) like a finished one, without reading its log or changing what it is", async () => {
+    const { store, hub } = await started();
+    const before = hub.summary("idle");
+    expect(before).toMatchObject({ phase: "ready", messages: { pending: 0 } });
+
+    const result = await archiveSessions(hub, ["idle"], "user");
+
+    expect(result).toEqual({ changed: ["idle"], skipped: [] });
+    expect(hub.archiveOf("idle")).toMatchObject({ by: "user" });
+    expect(await store.readArchive("idle")).toMatchObject({ by: "user" });
+    // 归档不是事件：阶段、状态、序号、最后活动都没变，只多了标记。
+    expect(hub.summary("idle")).toMatchObject({ phase: "ready", status: before?.status, seq: before?.seq, updatedAt: before?.updatedAt, archivedBy: "user" });
+    expect(store.loads).toEqual([]);
+    expect(store.logReads).toEqual([]);
+    expect(hub.allSummaries("exclude").map((summary) => summary.id)).not.toContain("idle");
+  });
+
+  it("archives a standby parent with everything below it, whatever phase each member is in, and a branch of it alone", async () => {
+    const { hub } = await started();
+
+    const whole = await archiveSessions(hub, ["idle_family"], "user");
+
+    expect(whole).toEqual({ changed: ["idle_family", "idle_kid", "idle_grandkid"], skipped: [] });
+    for (const id of whole.changed) expect(hub.archiveOf(id), id).toMatchObject({ by: "user" });
+    expect(hub.summary("idle_grandkid")).toMatchObject({ phase: "ready" });
+
+    await unarchiveSessions(hub, ["idle_family"]);
+    expect(hub.counts().archived).toBe(0);
+
+    // 只归档中间一代：它与它的待命下级走，待命的上级留在原处。
+    const branch = await archiveSessions(hub, ["idle_kid"], "user");
+    expect(branch.changed).toEqual(["idle_kid", "idle_grandkid"]);
+    expect(hub.archiveOf("idle_family")).toBeUndefined();
+  });
+
+  it("archives several standby sessions in one request, each as asked, and keeps the refused ones apart", async () => {
+    const { hub } = await started();
+
+    const result = await archiveSessions(hub, ["idle", "other", "idle_waiting", "busy", "idle_family"], "user");
+
+    expect(result).toEqual({
+      changed: ["idle", "other", "idle_family", "idle_kid", "idle_grandkid"],
+      skipped: [
+        { id: "idle_waiting", reason: "active" },
+        { id: "busy", reason: "active" },
+      ],
+    });
+    expect(hub.counts().archived).toBe(5);
+  });
+
+  it("refuses a whole family when a standby member of it still has an unconfirmed message, even if the one asked for has finished", async () => {
+    const { hub } = await started();
+
+    const result = await archiveSessions(hub, ["held_family", "held_kid"], "user");
+
+    expect(result).toEqual({
+      changed: [],
+      skipped: [
+        { id: "held_family", reason: "active" },
+        { id: "held_kid", reason: "active" },
+      ],
+    });
+    expect(hub.archiveOf("held_family")).toBeUndefined();
+    expect(hub.archiveOf("held_kid")).toBeUndefined();
   });
 
   it("skips a whole family when any member is still working, even if the one asked for has finished", async () => {
@@ -205,6 +283,18 @@ describe("reviveSession", () => {
     expect(hub.counts().archived).toBe(0);
   });
 
+  it("unarchives a standby session that is being used again, the same as a finished one, and it is still on standby", async () => {
+    const { hub } = await started();
+    await archiveSessions(hub, ["idle"], "user");
+    expect(hub.archiveOf("idle")).toBeDefined();
+
+    expect(await reviveSession(hub, "idle", silentLogger)).toBe(true);
+
+    expect(hub.archiveOf("idle")).toBeUndefined();
+    expect(hub.summary("idle")).toMatchObject({ phase: "ready" });
+    expect(hub.summary("idle")?.archivedAt).toBeUndefined();
+  });
+
   it("never throws: when the mark cannot be removed it says so in the log and the session stays archived", async () => {
     const { store, hub } = await started();
     await archiveSessions(hub, ["other"], "user");
@@ -227,8 +317,10 @@ describe("archiveTreeOf", () => {
     expect(tree.node("root")).toMatchObject({ id: "root", archived: false, finished: true });
     expect(tree.node("kid")?.parentSessionId).toBe("root");
     expect(tree.node("busy")?.finished).toBe(false);
-    expect(tree.node("idle")?.finished).toBe(false);
+    // 待命（ready）算可归档；有消息没被确认的不算，不论它的阶段是已完成还是待命。
+    expect(tree.node("idle")?.finished).toBe(true);
     expect(tree.node("waiting")?.finished).toBe(false);
+    expect(tree.node("idle_waiting")?.finished).toBe(false);
     expect(tree.node("ghost")).toBeUndefined();
     expect(tree.childrenOf("root")).toEqual(["kid"]);
     expect(tree.node("other")?.activityMs).toBe(Date.parse(hub.summary("other")?.updatedAt ?? ""));

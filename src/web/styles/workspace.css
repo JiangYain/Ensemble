@@ -69,6 +69,9 @@
 .rail-ico-btn:active { background: var(--soft-press); }
 
 .rail-nav {
+  /* 选中行的实色底（滑块 .rail-glide）的两个色值；与悬停那一档分开写，逐值就是原来选中行自己画的底。 */
+  --rail-sel: rgba(17, 17, 17, 0.072);
+  --rail-sel-sibling: rgba(17, 17, 17, 0.068);
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -100,6 +103,7 @@
 
 .rail-section-label,
 .rail-section-toggle {
+  position: relative; /* 与行一样画在选中滑块之上，见下面“选中滑块”一节 */
   display: flex;
   align-items: center;
   gap: 4px;
@@ -119,25 +123,40 @@
 .rail-item:focus-visible,
 .rail-sibling:focus-visible { outline-offset: -2px; }
 
-/* 纯净无竖条、无描边选中态：极柔和中性灰的通栏实底。 */
+/*
+ * 纯净无竖条、无描边选中态：极柔和中性灰的通栏实底。
+ * 选中行自己不画这层底：它是栏里的滑块（.rail-glide，见下面“选中滑块”一节与 railGlide.ts），选中换行时从旧行滑到新行；
+ * 选中行（含悬停、右键菜单开着）的 background 因此一律是 transparent，字重与文字颜色照旧即时切换。
+ * 图标在左、垂直居中于整块文字（标题行 + 有的话还有副行），而不是跟第一行对齐：两行的项目里它落在两行正中，
+ * 单行的项目里与标题行重合。文字这一列（.rail-item-body）自己竖排标题行与副行。
+ */
 .rail-item {
   position: relative;
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  gap: 7px;
   width: 100%;
   padding: 8px 16px;
   color: var(--text-2);
   text-align: left;
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
-.rail-item:hover { background: rgba(17, 17, 17, 0.038); color: var(--text); }
+.rail-item:hover,
+.rail-item[data-menu-open] { background: rgba(17, 17, 17, 0.038); color: var(--text); }
 .rail-item[data-active] {
-  background: rgba(17, 17, 17, 0.072);
+  background: transparent;
   color: var(--text);
 }
 .rail-item--view {
   padding-block: 6px;
+}
+
+.rail-item-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 .rail-item-top {
@@ -203,7 +222,6 @@
 .rail-item-sub {
   display: block;
   overflow: hidden;
-  padding-left: 21px;
   color: var(--text-4);
   font-size: 10.5px;
   line-height: 14px;
@@ -213,7 +231,7 @@
 .rail-item[data-active] .rail-item-sub { color: var(--text-3); }
 
 /*
- * 聚焦页下展开的同空间兄弟会话。引导线落在父行图标的中线下（图标 16–30px，线在 22–23px），
+ * Main Agent 条目下的会话列表。引导线落在父行图标的中线下（图标 16–30px，线在 22–23px），
  * 兄弟行从引导线起通栏铺到栏边：悬停与选中的实色块直接贴着引导线，不再是悬在线旁边的小方块。
  * 兄弟行的标记与文字从父行标题的轴线（37px）起，与父行对齐，而不是各缩进各的。
  */
@@ -225,6 +243,7 @@
 }
 
 .rail-sibling {
+  position: relative; /* 与条目一样画在选中滑块之上 */
   display: flex;
   align-items: center;
   gap: 8px;
@@ -236,8 +255,10 @@
   text-align: left;
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
-.rail-sibling:hover { background: var(--soft); color: var(--text); }
-.rail-sibling[data-active] { background: rgba(17, 17, 17, 0.068); color: var(--text); font-weight: 560; }
+/* 右键菜单开着时，被指的那一行保持悬停外观（与画布节点的 [data-menu-open] 同一个做法）；选中行仍压在它上面。 */
+.rail-sibling:hover,
+.rail-sibling[data-menu-open] { background: var(--soft); color: var(--text); }
+.rail-sibling[data-active] { background: transparent; color: var(--text); font-weight: 560; }
 
 /* 状态标记是 5×5 的实心方块，不是圆点（全站没有圆角）；各状态的颜色与运行中的呼吸沿用原样。 */
 .rail-sibling-dot {
@@ -263,7 +284,47 @@
   font-size: 11px;
 }
 
+/*
+ * 选中滑块：选中行的实色底，只有一块（会话行另有一块 data-kind="sibling"），由 railGlide.ts 摆放与驱动。
+ * 直角纯色块，通栏（位置与大小就是选中行的），不描边、不投影；沉在所有行、文字与图标之下。
+ * 层叠靠“先后”而不是负的 z-index：滑块与所有带文字的行（条目、会话行、分段标题）都是定位元素，按文档顺序画，滑块的容器排在最前，所以它在所有行之下。
+ * 不用 z-index: -1：负层里先画一块半透明的底再画文字，Chrome 会因此把整栏文字从 LCD 抗锯齿换成灰度（量到过，静止时就不再逐像素相同）。
+ * 滑块的定位容器是 .rail-glide-host：一个不占高度的定位元素，栏一层（.rail-nav）与滚动区（.rail-scroll）里各放一个。
+ * 也不把 .rail-nav 与 .rail-scroll 自己设成定位元素：那会改变它们与各行之间的绘制先后，同样让别处文字的抗锯齿方式变了。
+ * 滚动区里的那个跟着内容一起滚动、被滚动区裁切，所以滚动时滑块不靠脚本追赶。
+ * 平时只有布局属性（left / top / width / height），静止时与行自己画底逐像素相同；换选中时脚本把它放在起点，
+ * data-moving 打开后再设成终点，这一段就是唯一的动效：--dur、--ease-out，不过冲、不回弹。
+ * 过渡的是布局属性而不是 transform：transform 会让它成为合成器动画，压在上面的整栏文字因此改用灰度抗锯齿（量到过），动画首尾各闪一下。
+ * 没有选中行时 display: none，不占位，也不撑出滚动区的滚动范围。
+ */
+.rail-glide-host {
+  position: relative;
+  flex: none;
+  height: 0;
+}
+.rail-glide {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: none;
+  background: var(--rail-sel);
+  pointer-events: none;
+}
+.rail-glide[data-kind="sibling"] { background: var(--rail-sel-sibling); }
+.rail-glide[data-show] { display: block; }
+.rail-glide[data-moving] {
+  transition:
+    top var(--dur) var(--ease-out),
+    height var(--dur) var(--ease-out),
+    left var(--dur) var(--ease-out),
+    width var(--dur) var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .rail-glide[data-moving] { transition: none; }
+}
+
 .rail-empty {
+  position: relative;
   padding: 20px 16px;
   color: var(--text-4);
   font-size: 12px;
@@ -588,7 +649,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 40px;
+  min-width: 42px;
   height: 28px;
   padding: 0 4px;
   color: var(--text-2);
@@ -847,5 +908,5 @@
   .ws-topbar { padding: 0 8px; }
   .ws-topbar-brand { display: none; }
   .ws-topbar-switch { max-width: none; flex: 1; }
-  .scale-value { min-width: 34px; font-size: 10px; }
+  .scale-value { min-width: 38px; font-size: 10px; }
 }

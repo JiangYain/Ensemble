@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { LIMITS } from "@shared/constants";
-import type { SessionSummary, Verification } from "@shared/types";
+import type { SessionSummary } from "@shared/types";
 import { api } from "../lib/api";
 import { cancelRun, errorText, patchSummary, store } from "../lib/app";
 import { limitState, restoreDraft } from "../lib/conversation";
@@ -14,10 +14,6 @@ type SendMode = "steer" | "follow_up" | "auto";
 type Choice = "steer" | "follow_up";
 
 const drafts = new Map<string, string>();
-
-function verificationTone(verification: Verification | undefined): "ok" | "amber" | "neutral" {
-  return verification === "live" ? "ok" : verification === "declared" ? "amber" : "neutral";
-}
 
 /**
  * 干预输入：运行中可以纠偏或排队，空闲时继续同一会话。
@@ -149,7 +145,7 @@ export function Composer({ summary }: { summary: SessionSummary }): ReactNode {
   const name = harnessName(summary.harness, t);
   const placeholder = mode === "steer" ? t("composer.placeholder.steer", { name }) : mode === "follow_up" ? t("composer.placeholder.followUp", { name }) : t("composer.placeholder.idle", { name });
 
-  const verification = mode === "steer" ? summary.capabilities.steer.verification : undefined;
+  // 底栏只说投递时机；能力是否验证过不在这里呈现，真送不出去时由消息自己的投递状态与错误提示说明。
   const deliveryMode = mode === "steer" ? summary.capabilities.steer.mode : mode === "follow_up" ? "after_run" : undefined;
   const deliveryKey = deliveryMode ? `capMode.${deliveryMode}` : undefined;
   const deliveryLabel = deliveryKey && deliveryMode ? (t(deliveryKey) === deliveryKey ? deliveryMode : t(deliveryKey)) : undefined;
@@ -241,26 +237,18 @@ export function Composer({ summary }: { summary: SessionSummary }): ReactNode {
               </span>
             )}
           </div>
-          {verification !== undefined || deliveryLabel ? (
+          {deliveryLabel ? (
             <div className="composer-meta">
-              {verification !== undefined ? (
-                <span className="cap-note" data-tone={verificationTone(verification)} data-tip={t(`verify.tip.${verification}`)}>
-                  {verification === "live" ? <Icon name="check" size={11} strokeWidth={2.4} /> : null}
-                  {t(`verify.${verification}`)}
-                </span>
-              ) : null}
-              {deliveryLabel ? (
-                <span className="cap-note" data-kind="delivery">
-                  <Icon name="clock" size={12} />
-                  {deliveryLabel}
-                </span>
-              ) : null}
+              <span className="cap-note" data-kind="delivery">
+                <Icon name="clock" size={12} />
+                {deliveryLabel}
+              </span>
             </div>
           ) : null}
           <div className="composer-actions">
             {cancellable ? (
               <button type="button" className="composer-stop" disabled={stopping} aria-busy={stopping || undefined} data-tip={t("composer.cancelTip")} aria-label={t("composer.cancel")} onClick={stop}>
-                {stopping ? <Spinner size={12} /> : <Icon name="stop" size={13} />}
+                {stopping ? <Spinner size={16} /> : <Icon name="stop" size={13} />}
                 <span className="composer-stop-label">{t("composer.cancel")}</span>
               </button>
             ) : null}
@@ -273,7 +261,7 @@ export function Composer({ summary }: { summary: SessionSummary }): ReactNode {
               data-tip={limit.over ? t("composer.tooLong", { max: maxText }) : `${t("composer.send")}  ·  Enter`}
               onClick={() => void send()}
             >
-              {busy ? <Spinner size={14} /> : <Icon name="arrowUp" size={16} strokeWidth={2.2} />}
+              {busy ? <Spinner size={20} /> : <Icon name="arrowUp" size={18} strokeWidth={2} />}
             </button>
           </div>
         </div>

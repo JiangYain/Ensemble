@@ -58,6 +58,7 @@ const USAGE = `Ensemble ${appVersion()}
   ENSEMBLE_CLAUDE_BIN  Claude Code 可执行文件的路径（默认从 PATH 查找）
   ENSEMBLE_OPENCODE_BIN  OpenCode 可执行文件的路径（默认依次找 PATH、npm 全局目录与官方安装目录）
   ENSEMBLE_DSH_BIN  DSH（DeepSeek Harness）可执行文件或其 JS 入口的路径（默认依次找 PATH 与 npm 全局目录）
+  ENSEMBLE_AGY_BIN  Antigravity CLI（agy）可执行文件的路径（默认依次找 PATH 与官方用户安装目录）
 `;
 
 interface Parsed {

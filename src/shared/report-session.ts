@@ -41,8 +41,10 @@ export function harnessText(c: Ctx, summary: SessionSummary): string {
 function modelText(c: Ctx, summary: SessionSummary): string {
   const model = summary.model;
   const main = model?.resolved ?? model?.requested;
-  if (!model || !main) return c.t("notSpecified");
-  let text = code(main);
+  // 只在执行端实际回报以 Fast 运行时才标：请求过、默认开着、回报的是标准档位或还没回报，都不标（报告只写记录里确有的事实）。标记紧跟在模型后面。
+  const fast = summary.fast === true ? ` · ${c.t("fastMark")}` : "";
+  if (!model || !main) return `${c.t("notSpecified")}${fast}`;
+  let text = `${code(main)}${fast}`;
   if (model.requested && model.resolved && model.requested !== model.resolved) {
     text += ` (${c.t("requested")}: ${code(model.requested)})`;
   }

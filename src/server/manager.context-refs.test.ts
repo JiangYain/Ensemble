@@ -1,8 +1,10 @@
 /**
  * 会话引用（`context` 里的 `session` 条目）在真中枢与管理器上的整条路径：委派时读上游自己的事件日志，
- * 原文注入下游的提示，取样事实冻结进下游的记录；上游还在运行、不存在、引用太多或提示太长时拒绝，而且拒绝时什么都没有创建；
+ * 原文注入下游的提示，取样事实冻结进下游的记录；上游不存在、引用太多或提示太长时拒绝，而且拒绝时什么都没有创建；
+ * 上游还在进行（排队 / 运行中）不拒绝：交出去的是截至取样那一刻已经记录的部分，写明在进行中，之后上游怎么变都不回头改下游的记录；
  * 冷会话（只在磁盘上）读的是日志、不被解冻、不被取消归档；判重比较的是“请求了什么”。
- * 展开的各项细节用假中枢逐条断言：块的格式在 context-refs.test.ts 与 context-refs.merge.test.ts，额度与取不到时的说明在 context-refs.reject.test.ts。
+ * 展开的各项细节用假中枢逐条断言：块的格式在 context-refs.test.ts、context-refs.merge.test.ts 与 context-refs.active.test.ts（进行中的上游），
+ * 额度与取不到时的说明在 context-refs.reject.test.ts。
  */
 
 import { mkdtempSync } from "node:fs";
@@ -19,9 +21,11 @@ import { archiveSessions } from "./archive";
 import { composePrompt } from "./compose";
 import { ExecutorRegistry } from "./executors/registry";
 import { DAY, lazyHub, NOW, SpyStore, type Clock } from "./history-fixtures";
+import { EventHub } from "./hub";
 import { silentLogger } from "./logger";
 import { DEFAULT_MANAGER_CONFIG, SessionManager, type DelegateInput, type DelegateResult, type ManagerConfig } from "./manager";
 import { NoticeCenter } from "./notices";
+import { MemoryEventStore } from "./store";
 import { makeTrackedEnv, ManualExecutor, shutdownTrackedEnvs, stateOf, until, type ManualSession, type TestEnv } from "./testing";
 
 const managers: SessionManager[] = [];
@@ -200,35 +204,6 @@ describe("拒绝：什么都没有创建，也没有碰上游", () => {
     return { sessions: env.hub.sessionIds().length, opened: exec.sessions.length, upstreamEvents: env.hub.events(upstreamId).length };
   }
 
-  it("上游还在运行：拒绝，点名并写明阶段", async () => {
-    const { env, exec } = setup();
-    const upstream = await ask(env, { task: "Fix the parser" });
-    await until(() => stateOf(env, upstream.sessionId).status === "running", 4000, "the upstream to run");
-    const before = snapshot(env, exec, upstream.sessionId);
-
-    await expect(ask(env, { context: [ref(upstream.sessionId)] })).rejects.toMatchObject({
-      code: "context_session_active",
-      details: { via: "context", sessions: [{ sessionId: upstream.sessionId, phase: "running" }] },
-    });
-
-    expect(snapshot(env, exec, upstream.sessionId)).toEqual(before);
-  });
-
-  it("上游在排队等并发名额：同样拒绝，阶段写 queued", async () => {
-    const { env, exec } = setup({ maxConcurrentRuns: 1 });
-    await ask(env, { task: "first" });
-    const waiting = await ask(env, { task: "second" });
-    await until(() => stateOf(env, waiting.sessionId).status === "queued", 4000, "the second session to queue");
-    const before = snapshot(env, exec, waiting.sessionId);
-
-    await expect(ask(env, { context: [ref(waiting.sessionId)] })).rejects.toMatchObject({
-      code: "context_session_active",
-      details: { sessions: [{ sessionId: waiting.sessionId, phase: "queued" }] },
-    });
-
-    expect(snapshot(env, exec, waiting.sessionId)).toEqual(before);
-  });
-
   it("引用的会话不存在：拒绝并点名", async () => {
     const { env, exec } = setup();
     const upstream = await finishedUpstream(env, exec);
@@ -269,6 +244,138 @@ describe("拒绝：什么都没有创建，也没有碰上游", () => {
     expect(snapshot(env, exec, upstream.sessionId)).toEqual(before);
     // 同样的任务不带引用照常可以委派：额度只对带会话引用的委派生效。
     await expect(ask(env, { task })).resolves.toMatchObject({ sessionId: expect.any(String) });
+  });
+});
+
+describe("引用还在进行的会话：交出去的是已经记录的部分", () => {
+  const PARTIAL = "Parser fixed, now running the te";
+
+  /** 派发一个上游，等它开始运行，不让它结束。 */
+  async function runningUpstream(env: TestEnv): Promise<DelegateResult> {
+    const upstream = await ask(env, { task: "Fix the parser", title: UPSTREAM_TITLE });
+    await until(() => stateOf(env, upstream.sessionId).status === "running", 4000, "the upstream to run");
+    return upstream;
+  }
+
+  /** 上游写下一段还没有标记、也没有结束的文字（流式输出进行到一半）。 */
+  function writeSoFar(exec: ManualExecutor, sessionId: SessionId, runId: RunId, text: string, itemId = "m_partial"): void {
+    sessionOf(exec, sessionId).emit({ kind: "assistant.delta", data: { itemId, text }, runId });
+  }
+
+  it("上游正在写：下游的提示里是这半截并写明仍在进行，记录与回执写明当时的阶段与“部分”；上游之后写完、结束，下游的记录一个字都没变", async () => {
+    const { env, exec } = setup();
+    const upstream = await runningUpstream(env);
+    writeSoFar(exec, upstream.sessionId, upstream.runId, PARTIAL);
+
+    const result = await ask(env, { task: "Review the fix", context: [ref(upstream.sessionId, { note: "Review this" })] });
+
+    const { meta } = stateOf(env, result.sessionId);
+    expect(meta.task.prompt).toContain(`### Session ${upstream.sessionId}: ${UPSTREAM_TITLE}\n`);
+    expect(meta.task.prompt).toContain(`phase "running", 1 run.`);
+    expect(meta.task.prompt).toContain('In progress: this session had not finished when it was sampled (phase "running").');
+    expect(meta.task.prompt).toContain("#### Last message so far (run 1 of 1, in progress when sampled)");
+    expect(meta.task.prompt).toContain(`\`\`\`text\n${PARTIAL}\n\`\`\``);
+    expect(meta.task.prompt).toContain("Note from the delegating agent: Review this");
+    expect(result.contextRefs).toEqual([
+      expect.objectContaining({
+        sessionId: upstream.sessionId,
+        phase: "running",
+        runCount: 1,
+        result: { found: true, label: "unlabeled", runIndex: 1, chars: PARTIAL.length, sentChars: PARTIAL.length, inProgress: true },
+      }),
+    ]);
+    const item = meta.task.context[0];
+    if (item?.kind !== "session") throw new Error("expected a session item");
+    expect(item.sample).toMatchObject({ phase: "running", result: { found: true, inProgress: true } });
+    expect(handedOverText(meta.task.prompt, item)).toContain(PARTIAL);
+    // 执行端收到的就是记录里的那份提示。
+    await until(() => sessionOf(exec, result.sessionId).started.length === 1, 4000, "the downstream run to start");
+    expect(sessionOf(exec, result.sessionId).started[0]?.prompt).toBe(meta.task.prompt);
+
+    // 上游接着写完、结束：下游记录里“当时交出去了什么”不变。
+    const frozen = structuredClone(meta.task);
+    await answerRun(env, exec, upstream.sessionId, upstream.runId, "Final conclusion");
+    const after = stateOf(env, result.sessionId).meta.task;
+    expect(after).toEqual(frozen);
+    expect(after.prompt).not.toContain("Final conclusion");
+
+    // 之后再引用，拿到的是它那时的样子：定稿，不再有进行中的说法。
+    const later = await ask(env, { task: "Review the final", context: [ref(upstream.sessionId)] });
+    const laterTask = stateOf(env, later.sessionId).meta.task;
+    expect(laterTask.prompt).toContain("#### Final answer (run 1 of 1)\n```text\nFinal conclusion\n```");
+    expect(laterTask.prompt).not.toContain("In progress:");
+    expect(later.contextRefs?.[0]).toMatchObject({ phase: "done" });
+    expect(later.contextRefs?.[0]?.result).not.toHaveProperty("inProgress");
+  });
+
+  it("上游最新的一段增量还暂存在合并窗口里、没有提交：取样时先提交再读，交出去的包括它", async () => {
+    // 合并窗口开得很长：增量会一直暂存到有人读事件为止。
+    const exec = new ManualExecutor("codex");
+    exec.autoStart = true;
+    const store = new MemoryEventStore();
+    const hub = new EventHub({ store, log: silentLogger, coalesceMs: 60_000 });
+    const registry = new ExecutorRegistry([exec], silentLogger);
+    const notices = new NoticeCenter(hub);
+    const manager = new SessionManager({ hub, executors: registry, notices, log: silentLogger, config: { duplicateWindowMs: 0 } });
+    managers.push(manager);
+    const env: TestEnv = { hub, manager, notices, registry, store, cwd: mkdtempSync(join(tmpdir(), "ensemble-refs-")) };
+    const upstream = await runningUpstream(env);
+    const committed = env.hub.summary(upstream.sessionId)?.seq ?? 0;
+
+    writeSoFar(exec, upstream.sessionId, upstream.runId, PARTIAL);
+    // 前提：增量暂存着，摘要（只反映已提交的）还没有它。
+    expect(env.hub.summary(upstream.sessionId)?.seq).toBe(committed);
+
+    const result = await ask(env, { context: [ref(upstream.sessionId)] });
+
+    expect(stateOf(env, result.sessionId).meta.task.prompt).toContain(`\`\`\`text\n${PARTIAL}\n\`\`\``);
+    expect(env.hub.summary(upstream.sessionId)?.seq).toBeGreaterThan(committed);
+  });
+
+  it("多轮：第 1 轮已有最终回答、第 2 轮正在写——交出第 2 轮已写下的部分，并告知第 1 轮的最终回答没有交；第 2 轮结束后再引用，取它的最终回答", async () => {
+    const { env, exec } = setup();
+    const upstream = await finishedUpstream(env, exec, "First answer");
+    const sent = await env.manager.send(upstream.sessionId, { text: "One more thing", author: USER });
+    await until(() => stateOf(env, upstream.sessionId).status === "running", 4000, "the follow-up to run");
+    writeSoFar(exec, upstream.sessionId, sent.runId, "Second, so f");
+
+    const during = await ask(env, { context: [ref(upstream.sessionId)] });
+
+    const { prompt } = stateOf(env, during.sessionId).meta.task;
+    expect(prompt).toContain("#### Last message so far (run 2 of 2, in progress when sampled)");
+    expect(prompt).toContain("Run 1, an earlier run, did mark a final answer of its own; it is not included here.");
+    expect(prompt).toContain("```text\nSecond, so f\n```");
+    expect(prompt).not.toContain("First answer");
+    expect(during.contextRefs?.[0]).toMatchObject({
+      phase: "running",
+      runCount: 2,
+      result: { found: true, label: "unlabeled", runIndex: 2, inProgress: true, earlierFinal: { runIndex: 1 } },
+    });
+
+    await answerRun(env, exec, upstream.sessionId, sent.runId, "Second answer");
+    const after = await ask(env, { context: [ref(upstream.sessionId)] });
+
+    const finalPrompt = stateOf(env, after.sessionId).meta.task.prompt;
+    expect(finalPrompt).toContain("#### Final answer (run 2 of 2)\n```text\nSecond answer\n```");
+    expect(finalPrompt).not.toContain("In progress:");
+  });
+
+  it("上游在排队等并发名额、一个字都没写：同样能引用，写明 queued 与“None yet”；没有碰上游的记录", async () => {
+    const { env } = setup({ maxConcurrentRuns: 1 });
+    await ask(env, { task: "first" });
+    const waiting = await ask(env, { task: "second" });
+    await until(() => stateOf(env, waiting.sessionId).status === "queued", 4000, "the second session to queue");
+    const before = env.hub.events(waiting.sessionId).length;
+
+    const result = await ask(env, { context: [ref(waiting.sessionId, { include: ["result", "files"] })] });
+
+    const { prompt } = stateOf(env, result.sessionId).meta.task;
+    expect(prompt).toContain('phase "queued"');
+    expect(prompt).toContain('In progress: this session had not finished when it was sampled (phase "queued").');
+    expect(prompt).toContain("#### Final answer\nNone yet: none of its 1 run wrote any assistant text (session phase at sampling: queued).");
+    expect(prompt).toContain("#### Files changed so far\nNone yet: no run in this session had reported a file change when it was sampled (session phase at sampling: queued).");
+    expect(result.contextRefs?.[0]).toMatchObject({ phase: "queued", runCount: 1, result: { found: false, reason: "no_text" }, files: { total: 0, sent: 0 } });
+    expect(env.hub.events(waiting.sessionId)).toHaveLength(before);
   });
 });
 
@@ -372,6 +479,27 @@ describe("判重：比较“请求了什么”，不比较每次都不同的取�
     // 重复命中时没有新建任何东西，下游记录里仍然是第一次取到的那份。
     expect(stateOf(env, first.sessionId).meta.task.prompt).toContain("First answer");
     expect(stateOf(env, first.sessionId).meta.task.prompt).not.toContain("Second answer");
+  });
+
+  it("引用的上游还在进行：它之后写完了，窗口内同样的请求仍是重复，拿到的是第一次那个会话（记录的仍是当时的部分）；要新的取样就显式放行", async () => {
+    const { env, exec } = setup(DEDUPE_ON);
+    const upstream = await ask(env, { task: "Fix the parser", title: UPSTREAM_TITLE });
+    await until(() => stateOf(env, upstream.sessionId).status === "running", 4000, "the upstream to run");
+    sessionOf(exec, upstream.sessionId).emit({ kind: "assistant.delta", data: { itemId: "m_partial", text: "Half an ans" }, runId: upstream.runId });
+    const first = await ask(env, { context: [ref(upstream.sessionId)] });
+
+    await answerRun(env, exec, upstream.sessionId, upstream.runId, "Final conclusion");
+    const second = await ask(env, { context: [ref(upstream.sessionId)] });
+
+    expect(second).toMatchObject({ sessionId: first.sessionId, duplicate: {} });
+    expect(second).not.toHaveProperty("contextRefs");
+    expect(stateOf(env, first.sessionId).meta.task.prompt).toContain("Half an ans");
+    expect(stateOf(env, first.sessionId).meta.task.prompt).not.toContain("Final conclusion");
+
+    const again = await ask(env, { context: [ref(upstream.sessionId)], allowDuplicate: true });
+    expect(again.sessionId).not.toBe(first.sessionId);
+    expect(stateOf(env, again.sessionId).meta.task.prompt).toContain("Final conclusion");
+    expect(stateOf(env, again.sessionId).meta.task.prompt).not.toContain("In progress:");
   });
 
   it("allowDuplicate 放行：新建一个会话，带着新的取样", async () => {

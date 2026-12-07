@@ -23,7 +23,9 @@ export const contextItem = z.discriminatedUnion("kind", [
   // 老服务没有这一支：它的判别校验对 "session" 只会回 “Invalid discriminator value”，桥靠 features 里的 context-session-ref 判断，见 src/mcp/delegate-request.ts。
   z.object({
     kind: z.literal("session"),
-    sessionId: z.string().min(1).max(100).describe("Id of an existing session whose output is handed over verbatim. It must not be starting, queued or running."),
+    sessionId: z.string().min(1).max(100).describe(
+      "Id of an existing session whose output is handed over verbatim. It may be unfinished (starting, queued or running): you then get what it has recorded so far, marked as partial and frozen at that moment, not its final result.",
+    ),
     include: z.array(z.enum(HANDOFF_PARTS)).min(1).max(HANDOFF_PARTS.length).optional()
       .describe("Which parts to hand over: result (its final answer), files (the files it changed), error (its last failure). Omit for result only."),
     note: z.string().max(2_000).optional().describe("Why this is included; shown above the handed-over text."),

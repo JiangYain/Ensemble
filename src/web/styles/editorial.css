@@ -11,15 +11,44 @@
 .tip { background: #242424; color: #fff; box-shadow: 0 5px 18px rgba(0,0,0,.16); }
 .menu { background: #fff; box-shadow: 0 0 0 1px #e8e8e8, var(--shadow-pop); }
 .toast { background: #fff; }
-/* 概览已移除底部大胶囊 Dock，toast 只需避开右下角 30px 图纸比例尺（56px）；聚焦页仍贴着输入区上沿浮出。 */
-.toasts { bottom: 56px; }
-.app[data-view="session"] .toasts { bottom: 20px; }
-.composer { anchor-name: --composer; }
-@supports (anchor-name: --composer) {
-  .app[data-view="session"] .toasts { bottom: calc(anchor(--composer top, 12px) + 8px); }
+/*
+ * 操作通知（Overlays.tsx 的 Toasts）：门户到 body，不再是 .app 的子节点，所以不能靠 .app 的祖先选择器、CSS 锚点或几个写死的偏移避栏——
+ * 由脚本量出此刻看得见的底栏（概览右下的比例尺、多选对齐条、聚焦页的输入区）与可见视口，写成三个变量：
+ *   --toast-right   距窗口右边（16px，加上缩放造成的被遮宽度）；
+ *   --toast-bottom  距窗口底：没有看得见的栏、或有对话框打开时 16px，否则停在与它相交的栏上方 16px；
+ *   --toast-max     堆栈高度上限：不超过顶部安全边与底部锚点之间的空间，也不超过可见高度的一半（对话框打开时 40%）。
+ * 没有脚本时（首帧之前）取下面的回退值：四周 16px，限高半屏。左边与上边由 max-width / max-height 保证至少 16px。
+ * 堆栈放不下时才（data-overflow）开内部纵向滚动并接管鼠标，每一条都能滚到读完、点“撤销”与关闭；平时整个堆栈不接鼠标，空白处照常点穿到画布。
+ * 滚动时容器会裁掉外阴影，留 2px 内边距让描边可见。
+ * 当前对话框发出的通知仍可见。此前的通知位于遮罩后。打开菜单时优先显示菜单动作。
+ */
+.toasts {
+  right: var(--toast-right, 16px);
+  bottom: var(--toast-bottom, 16px);
+  max-width: calc(100vw - 32px);
+  max-height: var(--toast-max, min(50vh, calc(100vh - 32px)));
+}
+@supports (height: 100dvh) {
+  .toasts { max-height: var(--toast-max, min(50dvh, calc(100dvh - 32px))); }
+}
+.toasts[data-overflow] {
+  padding: 2px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+}
+.toast { flex: none; max-width: min(440px, calc(100vw - 32px)); }
+body:has(> .menu[data-ready]) > .toasts:not([data-background]) {
+  z-index: calc(var(--z-menu) - 1);
+}
+.toasts[data-background],
+body:has(> .overlay > [role="menu"][data-ready]) > .toasts {
+  z-index: calc(var(--z-overlay) - 1);
 }
 .segmented { background: #f2f2f2; }
-.segmented button[data-active] { background: #fff; color: var(--text); box-shadow: 0 1px 4px rgba(0,0,0,.10); }
+.segmented-mark { background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.10); }
+.segmented button[data-active] { color: var(--text); }
 .input { background-color: #fff; box-shadow: inset 0 0 0 1px #dadada; }
 .input:focus { box-shadow: inset 0 0 0 1px var(--teal), 0 0 0 3px rgba(217,70,50,.08); }
 .section { background: transparent; box-shadow: none; border-bottom: 1px solid #ececec; }
@@ -30,7 +59,7 @@
 .status-dot[data-phase="running"] { background: var(--teal); }
 /* 聚焦页没有底部工具栏，底部只留与 .focus-body 顶内边距同值的 20px（窄屏 12px）；仅当无侧栏且存在底角状态提示时多留一条。 */
 .focus { bottom: 20px; }
-.app:has(.status-notices[data-place="floating"]) .focus { bottom: 52px; }
+.app:has(.status-notices[data-place="floating"]) .focus { bottom: 56px; }
 .focus-head {
   margin: 0 28px;
   padding: 20px 0 18px;
@@ -43,7 +72,6 @@
 .head-activity { margin-top: 18px; }
 .focus-body { gap: 24px; padding: 20px 28px 0; }
 .focus-body--wide { grid-template-columns: minmax(240px, 290px) minmax(0, 1fr) minmax(240px, 300px); }
-.focus-main { background: #fff; box-shadow: 0 0 0 1px #ededed; }
 .focus[data-mode="narrow"] .focus-head { margin: 0 18px; padding: 16px 0; }
 .focus[data-mode="narrow"] .focus-body { padding: 12px 18px 0; }
 .focus[data-mode="narrow"] .head-title { font-size: 21px; }
@@ -62,6 +90,4 @@
 .settings-title, .confirm-title { font-family: var(--serif); font-size: 22px; font-weight: 600; }
 @media (max-width: 640px) {
   .focus { bottom: 12px; }
-  .toasts { left: 12px; right: 12px; bottom: 52px; }
-  .toast { max-width: 100%; }
 }

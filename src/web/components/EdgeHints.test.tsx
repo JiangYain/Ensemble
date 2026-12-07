@@ -8,7 +8,7 @@ import type { SessionSummary } from "@shared/types";
 import { setLang, store } from "../lib/app";
 import { translate } from "../lib/i18n";
 import { mountScene, node, sceneOf, type SceneRig } from "../scene/engine.fixtures";
-import { EdgeHints } from "./EdgeHints";
+import { EdgeHints, placeBeside, placeBottom } from "./EdgeHints";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -290,6 +290,206 @@ describe("EdgeHints", () => {
       expect(host.querySelector<HTMLElement>(".edge-hints")!.style.getPropertyValue("--edge-stack")).toBe("");
     });
   });
+
+  /**
+   * 320×480 的窗口：画布 320×436（窄屏顶栏 44 在画布之外），画布页头占 y 0–76，右下角比例尺 x 138–308 / y 388–420，
+   * 左下角浮动的连接状态 x 16–110 / y 396–420，对齐条容器（空）的上沿在 y 420。测试里没有排版引擎，各元素的矩形由测试给定。
+   */
+  describe("四个方向的提示避开页头、比例尺与浮动的连接状态（按实测矩形）", () => {
+    const observers: (() => void)[] = [];
+    const rectOf = (x: number, y: number, width: number, height: number): DOMRect => DOMRect.fromRect({ x, y, width, height });
+    let rects: Record<string, DOMRect>;
+    const extras: HTMLElement[] = [];
+
+    /** 往页面里放一个只带类名的占位元素：它们不归 React 管，只提供矩形。 */
+    const put = (className: string, parent: Element, attrs: Record<string, string> = {}): HTMLElement => {
+      const el = document.createElement("div");
+      el.className = className;
+      for (const [name, value] of Object.entries(attrs)) el.setAttribute(name, value);
+      parent.append(el);
+      extras.push(el);
+      return el;
+    };
+    const hintOf = (edge: string): HTMLButtonElement => buttons().find((button) => button.dataset["edge"] === edge)!;
+    const varOf = (el: HTMLElement, name: string): string => el.style.getPropertyValue(name);
+
+    beforeEach(() => {
+      observers.length = 0;
+      vi.stubGlobal("ResizeObserver", class {
+        constructor(callback: () => void) {
+          observers.push(callback);
+        }
+        observe(): void {}
+        disconnect(): void {}
+      });
+      rects = {
+        "edge-hints": rectOf(0, 0, 320, 436),
+        "ws-head": rectOf(0, 0, 320, 76),
+        "canvas-scale": rectOf(138, 388, 170, 32),
+        "arrange-wrap": rectOf(100, 420, 120, 0),
+        "status-notices": rectOf(16, 396, 94, 24),
+      };
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+        if (this.classList.contains("edge-hint")) {
+          const x = this.dataset["edge"] === "left" ? 22 : this.dataset["edge"] === "right" ? 266 : 144;
+          return rectOf(x, 200, 32, 32);
+        }
+        const name = Object.keys(rects).find((candidate) => this.classList.contains(candidate));
+        return name ? rects[name]! : rectOf(0, 0, 0, 0);
+      });
+    });
+
+    afterEach(() => {
+      for (const el of extras.splice(0)) el.remove();
+    });
+
+    /** 画布里放好页头、比例尺与对齐条容器（连接状态另放），再渲染：此后到达的提示按这些矩形排。 */
+    const scene = (...ids: string[]): Element => {
+      sessions(...ids.map((id) => summary(id, id)));
+      render(...ids.map((id) => `agent:${id}`));
+      const el = host.querySelector(".scene")!;
+      put("ws-head", el);
+      put("canvas-scale", el);
+      put("arrange-wrap", el).style.rowGap = "8px";
+      return el;
+    };
+
+    it("上：顶边落在画布页头下沿之下 16px（y=92），不再落进页头里", () => {
+      scene("t");
+      arriveIn(["agent:t", 100, -1500]);
+      expect(varOf(hintOf("top"), "--edge-top")).toBe("92px");
+    });
+
+    it("上：没有页头时不写变量，回到 --scene-top（距画布上沿至少 22px）", () => {
+      sessions(summary("t", "t"));
+      render("agent:t");
+      put("arrange-wrap", host.querySelector(".scene")!);
+      arriveIn(["agent:t", 100, -1500]);
+      expect(varOf(hintOf("top"), "--edge-top")).toBe("");
+    });
+
+    it("下：比例尺与提示同高，沿底边向左平移到比例尺左缘之外 16px（中心 106），仍在同一条水平线上", () => {
+      scene("b");
+      arriveIn(["agent:b", 100, 1500]);
+      const bottom = hintOf("bottom");
+      expect(varOf(bottom, "--edge-x")).toBe("106px");
+      expect(varOf(bottom, "--edge-stack")).toBe("");
+      expect(varOf(host.querySelector<HTMLElement>(".edge-hints")!, "--edge-stack")).toBe("24px");
+    });
+
+    it("下：左下角还有浮动的连接状态，同一条线上放不下：整体上移到最高上沿（比例尺 y=388）之上 16px", () => {
+      scene("b");
+      put("status-notices", document.body, { "data-place": "floating" });
+      arriveIn(["agent:b", 100, 1500]);
+      const bottom = hintOf("bottom");
+      expect(varOf(bottom, "--edge-stack")).toBe("64px");
+      expect(varOf(bottom, "--edge-x")).toBe("");
+    });
+
+    it("连接状态冒出来、或比例尺换了位置：观察器通知后重新排", () => {
+      scene("b");
+      arriveIn(["agent:b", 100, 1500]);
+      expect(varOf(hintOf("bottom"), "--edge-x")).toBe("106px");
+      put("status-notices", document.body, { "data-place": "floating" });
+      act(() => {
+        for (const callback of observers) callback();
+      });
+      expect(varOf(hintOf("bottom"), "--edge-stack")).toBe("64px");
+      expect(varOf(hintOf("bottom"), "--edge-x")).toBe("");
+      // 比例尺收窄、左缘右移到 x=200：它与连接状态之间（x 126–184）放得下 32px 的提示，回到同一条线的正中。
+      rects["canvas-scale"] = rectOf(200, 388, 108, 32);
+      act(() => {
+        for (const callback of observers) callback();
+      });
+      expect(varOf(hintOf("bottom"), "--edge-stack")).toBe("");
+      expect(varOf(hintOf("bottom"), "--edge-x")).toBe("");
+    });
+
+    it("左右：画布够高、与底部浮层上下隔得开时留在正中，不写变量", () => {
+      scene("l", "r");
+      arriveIn(["agent:l", -2000, 100], ["agent:r", 3000, 100]);
+      expect(varOf(hintOf("left"), "--edge-y")).toBe("");
+      expect(varOf(hintOf("right"), "--edge-y")).toBe("");
+    });
+
+    it("左右：画布矮到正中会落进页头或压住比例尺时，夹在页头下沿之下 16px 与底部浮层之上 16px 之间", () => {
+      rects["edge-hints"] = rectOf(0, 0, 320, 200);
+      rects["canvas-scale"] = rectOf(138, 152, 170, 32); // 距画布底 16
+      rects["arrange-wrap"] = rectOf(100, 184, 120, 0);
+      scene("r");
+      arriveIn(["agent:r", 3000, 100]);
+      // 页头下沿 76 → 中心至少 76 + 16 + 16 = 108；比例尺上沿 152 → 中心至多 152 − 16 − 16 = 120；正中 100 夹到 108。
+      expect(varOf(hintOf("right"), "--edge-y")).toBe("108px");
+    });
+
+    it("避让的对象走了：上一次写的行内变量不残留（每次先清掉再量）", () => {
+      scene("b");
+      put("status-notices", document.body, { "data-place": "floating" });
+      arriveIn(["agent:b", 100, 1500]);
+      expect(varOf(hintOf("bottom"), "--edge-stack")).toBe("64px");
+      extras.find((el) => el.className === "status-notices")!.remove();
+      act(() => {
+        for (const callback of observers) callback();
+      });
+      expect(varOf(hintOf("bottom"), "--edge-stack")).toBe("");
+      expect(varOf(hintOf("bottom"), "--edge-x")).toBe("106px");
+    });
+  });
+});
+
+describe("避让的纯计算（相对画布左上角的像素）", () => {
+  const hint = { width: 32, height: 32 };
+  const area = { width: 320, height: 436 };
+  const scale = { left: 138, top: 388, right: 308, bottom: 420 };
+  const status = { left: 16, top: 396, right: 110, bottom: 420 };
+
+  it("底边：没有挡路的矩形，留在原处（正中）", () => {
+    expect(placeBottom(hint, area, [], 24)).toEqual({ bottom: 24, center: undefined });
+  });
+
+  it("底边：挡路的矩形与提示的距离已有 16px 以上，不算挡路", () => {
+    const arrange = { left: 40, top: 330, right: 280, bottom: 362 }; // 下沿 362 + 16 = 378 ≤ 提示上沿 380
+    expect(placeBottom(hint, area, [arrange], 24)).toEqual({ bottom: 24, center: undefined });
+  });
+
+  it("底边：与挡路的矩形同高但水平错得开：中心不动", () => {
+    expect(placeBottom(hint, area, [{ left: 240, top: 388, right: 308, bottom: 420 }], 24)).toEqual({ bottom: 24, center: undefined });
+  });
+
+  it("底边：同高的比例尺挡着正中，向左平移到它的左缘之外 16px", () => {
+    expect(placeBottom(hint, area, [scale], 24)).toEqual({ bottom: 24, center: 106 });
+  });
+
+  it("底边：水平放不下，整体上移到挡路矩形最高的上沿之上 16px，之后不再与它们同高", () => {
+    expect(placeBottom(hint, area, [scale, status], 24)).toEqual({ bottom: 64, center: undefined });
+  });
+
+  it("底边：对齐条与提示间只隔 8px（容器行距）时仍算挡路：上移到它之上 16px", () => {
+    const arrange = { left: 40, top: 340, right: 280, bottom: 372 };
+    expect(placeBottom(hint, area, [arrange], 24)).toEqual({ bottom: 436 - 340 + 16, center: undefined });
+  });
+
+  it("底边：画布窄得左右各留 16px 都放不下提示，只能上移", () => {
+    expect(placeBottom(hint, { width: 60, height: 436 }, [{ left: 10, top: 388, right: 50, bottom: 420 }], 24)).toEqual({ bottom: 64, center: undefined });
+  });
+
+  it("左右：与底部浮层隔得开时留在正中", () => {
+    expect(placeBeside(hint, area, { left: 266, right: 298 }, 76, [scale])).toBeUndefined();
+  });
+
+  it("左右：与它水平方向上不相邻的浮层不影响竖直位置（只有靠右的那个被右下角的浮层顶上去）", () => {
+    const short = { width: 320, height: 200 };
+    const tall = { left: 138, top: 90, right: 308, bottom: 190 };
+    expect(placeBeside(hint, short, { left: 22, right: 54 }, 0, [tall])).toBeUndefined();
+    expect(placeBeside(hint, short, { left: 266, right: 298 }, 0, [tall])).toBe(58); // 浮层上沿 90 − 16 − 半个提示 16 = 58
+  });
+
+  it("左右：矮画布里夹在页头之下 16px 与比例尺之上 16px 之间；夹不下时贴着页头", () => {
+    const short = { width: 320, height: 200 };
+    const low = { left: 138, top: 152, right: 308, bottom: 184 };
+    expect(placeBeside(hint, short, { left: 266, right: 298 }, 76, [low])).toBe(108);
+    expect(placeBeside(hint, short, { left: 266, right: 298 }, 100, [low])).toBe(132);
+  });
 });
 
 describe("EdgeHints 的样式（scene.css）", () => {
@@ -313,8 +513,11 @@ describe("EdgeHints 的样式（scene.css）", () => {
     expect(body).toMatch(/font-size:\s*var\(--fs-xs\)/);
   });
 
-  it("层级低于 Dock（30），高于画布节点", () => {
-    expect(rule(".edge-hints")).toMatch(/z-index:\s*var\(--z-topbar\)/);
+  it("层级比画布页头与比例尺（--z-topbar）高一级，仍低于 Dock 与对齐条（30）：同层时后挂载的比例尺会截走落在它身上的点击", () => {
+    expect(rule(".edge-hints")).toMatch(/z-index:\s*calc\(var\(--z-topbar\)\s*\+\s*1\)/);
+    // 页头与比例尺都在 --z-topbar（20）这一层；提示比它们高一级才不会被后挂载的比例尺盖住。
+    expect(readFileSync("src/web/styles/tokens.css", "utf8")).toMatch(/--z-topbar:\s*20;/);
+    expect(readFileSync("src/web/styles/workspace.css", "utf8")).toMatch(/\.canvas-scale\s*\{[^}]*z-index:\s*var\(--z-topbar\)/);
   });
 
   it("悬停与按下有状态（沿用 --soft / --soft-press），焦点环用全站的 :focus-visible（不单独写）", () => {
@@ -334,11 +537,14 @@ describe("EdgeHints 的样式（scene.css）", () => {
     expect(readFileSync("src/web/components/EdgeHints.tsx", "utf8")).toMatch(/LANDED_MS\s*=\s*1600/);
   });
 
-  it("四个方向各有自己的锚点：上、左右对齐标题所在的版心，底部贴在 Dock 一摞的上方", () => {
-    expect(rule('.edge-hint[data-edge="top"]')).toMatch(/top:\s*var\(--scene-top\)/);
+  it("四个方向各有自己的锚点：上、左右对齐标题所在的版心，底部贴在 Dock 一摞的上方；避让量只通过行内变量覆盖，读不到时就是默认位置", () => {
+    expect(rule('.edge-hint[data-edge="top"]')).toMatch(/top:\s*var\(--edge-top,\s*var\(--scene-top\)\)/);
     expect(rule('.edge-hint[data-edge="left"]')).toMatch(/left:\s*var\(--scene-side\)/);
     expect(rule('.edge-hint[data-edge="right"]')).toMatch(/right:\s*var\(--scene-side\)/);
+    expect(rule('.edge-hint[data-edge="left"]')).toMatch(/top:\s*var\(--edge-y,\s*50%\)/);
+    expect(rule('.edge-hint[data-edge="right"]')).toMatch(/top:\s*var\(--edge-y,\s*50%\)/);
     expect(rule('.edge-hint[data-edge="bottom"]')).toMatch(/bottom:\s*var\(--edge-stack/);
+    expect(rule('.edge-hint[data-edge="bottom"]')).toMatch(/left:\s*var\(--edge-x,\s*50%\)/);
     // 标题也读同一组变量：版心只有一份。
     expect(rule(".canvas-meta")).toMatch(/top:\s*var\(--scene-top\)[\s\S]*left:\s*var\(--scene-side\)/);
   });

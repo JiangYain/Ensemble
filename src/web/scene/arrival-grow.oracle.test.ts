@@ -33,8 +33,8 @@ type Geometry = (cols: number, rows: number) => { w: number; h: number };
 
 /** A：来源卡在左边，第一列会话在来源卡右边隔一道 `originGap`；外框 = 来源卡与间距加 cols 列宽、rows 行高。 */
 const leftOrigin: Geometry = (cols, rows) => ({ w: NODE.originW + NODE.originGap + spanX(cells, cols), h: spanY(cells, rows) });
-/** B：来源卡在顶部居中；外框 = cols 列宽、来源卡那一行加 rows 行高。 */
-const topOrigin: Geometry = (cols, rows) => ({ w: spanX(cells, cols), h: spanY(cells, rows + 1) });
+/** B 的格点排布给来源卡预留最左一列，所有会话共用右侧 cols 列、rows 行。 */
+const gridOrigin: Geometry = (cols, rows) => ({ w: spanX(cells, cols + 1), h: spanY(cells, rows) });
 /** 这个来源块自己的会话卡占 `cols` 列 × `rows` 行时的外框（不含来源卡）。 */
 const blockOf: Geometry = (cols, rows) => ({ w: spanX(cells, cols), h: spanY(cells, rows) });
 const shownOf = (box: { w: number; h: number }, area: Area): number => Math.min(1, area.w / box.w, area.h / box.h);
@@ -97,12 +97,12 @@ describe("A 从空来：第 1 个根会话起逐个到达，每一步的形状�
   }
 });
 
-describe("B 载入后追加：打开页面时已有 N 个根会话（刷新后的网格），之后逐个再来 30 个（来源卡在顶部居中）", () => {
-  // 编排者表里的线（载入 7 / 24 / 40 个再追加 30 个之后的看得全的比例，也是同样张数刷新后的比例）。
+describe("B 载入后追加：打开页面时已有 N 个根会话，来源卡占最左一列，之后逐个再来 30 个", () => {
+  // 37、54、70 个会话分别排成 5 × 8、6 × 9、7 × 10。连同来源列，外框分别为 1648 × 1064、1928 × 1200、2208 × 1336。
   const FINAL: Record<string, readonly [number, number, number]> = {
-    "1440×900": [0.66, 0.564, 0.493],
-    "1920×1080": [0.836, 0.742, 0.666],
-    "1280×720": [0.498, 0.442, 0.397],
+    "1440×900": [0.6602, 0.5643, 0.4928],
+    "1920×1080": [0.8365, 0.7417, 0.6662],
+    "1280×720": [0.4981, 0.4417, 0.3967],
   };
 
   for (const { name, area } of DESKTOP) {
@@ -112,7 +112,7 @@ describe("B 载入后追加：打开页面时已有 N 个根会话（刷新后�
         // 载入的那一步是规划排好的网格（列数由规划定），把它当起点；之后每一步都由参照推。
         const start = gridOf(steps[0]!);
         expect(start.cols * start.rows, "载入的网格装得下载入的这些根").toBeGreaterThanOrEqual(load);
-        const expected = simulate({ ...start, cards: load }, load + 30, topOrigin, area);
+        const expected = simulate({ ...start, cards: load }, load + 30, gridOrigin, area);
         steps.forEach((layout, i) => {
           const n = load + i;
           const want = expected.get(n)!;

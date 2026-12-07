@@ -323,15 +323,36 @@ export interface TokenBase {
   total: number;
 }
 
-function breakdown(value: unknown): TokenBase | undefined {
+interface ParsedBreakdown extends TokenBase {
+  hasInput: boolean;
+  hasOutput: boolean;
+  hasCached: boolean;
+  hasReasoning: boolean;
+  hasTotal: boolean;
+}
+
+function breakdown(value: unknown): ParsedBreakdown | undefined {
   const record = asRecord(value);
   if (!record) return undefined;
+  const input = num(record["inputTokens"]);
+  const output = num(record["outputTokens"]);
+  const cached = num(record["cachedInputTokens"]);
+  const reasoning = num(record["reasoningOutputTokens"]);
+  const total = num(record["totalTokens"]);
+  if (input === undefined && output === undefined && cached === undefined && reasoning === undefined && total === undefined) {
+    return undefined;
+  }
   return {
-    input: num(record["inputTokens"]) ?? 0,
-    output: num(record["outputTokens"]) ?? 0,
-    cached: num(record["cachedInputTokens"]) ?? 0,
-    reasoning: num(record["reasoningOutputTokens"]) ?? 0,
-    total: num(record["totalTokens"]) ?? 0,
+    input: input ?? 0,
+    output: output ?? 0,
+    cached: cached ?? 0,
+    reasoning: reasoning ?? 0,
+    total: total ?? 0,
+    hasInput: input !== undefined,
+    hasOutput: output !== undefined,
+    hasCached: cached !== undefined,
+    hasReasoning: reasoning !== undefined,
+    hasTotal: total !== undefined,
   };
 }
 
@@ -357,12 +378,12 @@ export function usageOf(tokenUsage: Json, base: TokenBase | undefined): { usage:
       : { input: 0, output: 0, cached: 0, reasoning: 0, total: 0 });
   const contextWindow = num(tokenUsage["modelContextWindow"]);
   const usage: Usage = {
-    inputTokens: Math.max(0, total.input - origin.input),
-    outputTokens: Math.max(0, total.output - origin.output),
-    cachedTokens: Math.max(0, total.cached - origin.cached),
-    reasoningTokens: Math.max(0, total.reasoning - origin.reasoning),
-    totalTokens: Math.max(0, total.total - origin.total),
-    ...(last ? { contextTokens: last.total } : {}),
+    ...(total.hasInput ? { inputTokens: Math.max(0, total.input - origin.input) } : {}),
+    ...(total.hasOutput ? { outputTokens: Math.max(0, total.output - origin.output) } : {}),
+    ...(total.hasCached ? { cachedTokens: Math.max(0, total.cached - origin.cached) } : {}),
+    ...(total.hasReasoning ? { reasoningTokens: Math.max(0, total.reasoning - origin.reasoning) } : {}),
+    ...(total.hasTotal ? { totalTokens: Math.max(0, total.total - origin.total) } : {}),
+    ...(last?.hasTotal ? { contextTokens: last.total } : {}),
     ...(contextWindow !== undefined ? { contextWindow } : {}),
   };
   return { usage, base: origin };
@@ -450,6 +471,10 @@ export function toModelEntry(raw: unknown): CodexModelEntry | undefined {
     .map((entry) => (typeof entry === "string" ? entry : str(asRecord(entry)?.["reasoningEffort"])))
     .filter((effort): effort is string => !!effort);
   const defaultEffort = str(record["defaultReasoningEffort"]);
+  const tiers = arr(record["serviceTiers"]);
+  const legacyTiers = arr(record["additionalSpeedTiers"]);
+  const priority = tiers?.map(asRecord).find((tier) => tier?.["id"] === "priority");
+  const fastDescription = str(priority?.["description"]);
   const isDefault = record["isDefault"] === true;
   return {
     model,
@@ -458,6 +483,8 @@ export function toModelEntry(raw: unknown): CodexModelEntry | undefined {
       label: str(record["displayName"]) ?? model,
       ...(efforts.length > 1 ? { efforts } : {}),
       ...(defaultEffort && efforts.includes(defaultEffort) ? { defaultEffort } : {}),
+      ...(tiers || legacyTiers ? { supportsFast: priority !== undefined || legacyTiers?.includes("fast") === true } : {}),
+      ...(fastDescription ? { fastDescription } : {}),
       ...(isDefault ? { isDefault: true } : {}),
     },
   };

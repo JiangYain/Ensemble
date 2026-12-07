@@ -16,6 +16,8 @@ import { originNodeId, type Assembly } from "./layout-types";
 /** 规划用的缩放上限的最大值；与引擎的最大缩放一致（layout 不依赖 engine，所以这里再写一次）。 */
 const PLAN_ZOOM_MAX = 1.6;
 
+export const planningZoom = (zoom = 1): number => Math.min(PLAN_ZOOM_MAX, Math.max(FIT_ALL_MIN_ZOOM, zoom));
+
 /** 排布的结果：采用的那一套节点与连线、是否用了格点排布、取景是否要按“全部节点入画”缩。 */
 export interface Arrangement {
   readonly chosen: Assembly;
@@ -31,6 +33,7 @@ interface ClassicPlan {
   readonly cap: number;
   /** 经典排法在缩放上限 `cap` 下就整个放得进取景区域。 */
   readonly fits: boolean;
+  readonly wrapRoots: boolean;
 }
 
 /** 采用的格点排布：摆出来的那一套、它的规划，以及按真实外框算出的缩放。 */
@@ -53,15 +56,16 @@ export function arrangeScene(scene: SceneContext, base: Assembly): Arrangement {
 function planScene(scene: SceneContext, base: Assembly, fill: Area): Arrangement {
   const { model } = scene;
   // 规划式排布。先看经典排法能不能在缩放上限 cap 下整个放进取景区域：放得下、外框不是一条细长的竖串、也不是 `stacksSingles` 说的那种竖堆，就不动它（会话少时仍是树）。
-  const cap = Math.min(PLAN_ZOOM_MAX, Math.max(FIT_ALL_MIN_ZOOM, scene.options.zoom ?? 1));
+  const cap = planningZoom(scene.options.zoom);
   const classic = planClassic(base.clusters, fill, cap);
   let chosen = base;
   let offsets = classic.offsets;
   let scale = classic.scale;
   let usedGrid = false;
   const fits = classic.scale >= cap;
-  if (!fits || isSlender({ w: classic.width, h: classic.height }, fill, model.placedCount) || stacksSingles(fill, model.order.length, model.roots, model.children)) {
-    const swap = tryLattice(scene, base, { fill, classic, cap, fits });
+  const wrapRoots = fits && stacksSingles(fill, model.order.length, model.roots, model.children);
+  if (!fits || isSlender({ w: classic.width, h: classic.height }, fill, model.placedCount) || wrapRoots) {
+    const swap = tryLattice(scene, base, { fill, classic, cap, fits, wrapRoots });
     if (swap) {
       chosen = swap.alt;
       offsets = swap.lattice.offsets;
@@ -75,8 +79,8 @@ function planScene(scene: SceneContext, base: Assembly, fill: Area): Arrangement
 }
 
 /** 规划格点排布、摆出一套全新的节点并核对；可以采用就返回它，没得规划或任何一项对不上就是 undefined（退回经典排法）。 */
-function tryLattice(scene: SceneContext, base: Assembly, { fill, classic, cap, fits }: ClassicPlan): Swap | undefined {
-  const lattice = planLatticeFor(scene, base, fill);
+function tryLattice(scene: SceneContext, base: Assembly, { fill, classic, cap, fits, wrapRoots }: ClassicPlan): Swap | undefined {
+  const lattice = planLatticeFor(scene, base, fill, wrapRoots);
   if (!lattice) return undefined;
   const alt = assemble(scene, lattice);
   // 摆出来再核对一次：整体的划分与规划时一致、真实的外框也满足要求，才采用；任何一项对不上就退回经典排法。
@@ -88,12 +92,13 @@ function tryLattice(scene: SceneContext, base: Assembly, { fill, classic, cap, f
   return (fits ? real >= cap : real > classic.scale * 1.01) ? { alt, lattice, real } : undefined;
 }
 
-function planLatticeFor(scene: SceneContext, base: Assembly, fill: Area): Lattice | undefined {
+function planLatticeFor(scene: SceneContext, base: Assembly, fill: Area, wrapRoots: boolean): Lattice | undefined {
   const { dims, model, tree } = scene;
   const byKey = new Map(base.items.map((item) => [item.summary.origin.key, item]));
   return planLattice({
     area: fill,
     compact: dims.compact,
+    wrapRoots,
     blocks: model.order.map(({ key }) => ({ key, originId: originNodeId(key) })),
     kidsOf: tree.kidsOf,
     joins: model.joins,

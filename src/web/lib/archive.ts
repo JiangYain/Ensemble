@@ -37,7 +37,7 @@ export function archiveInFlight(): boolean {
 let listLoad: Promise<void> | undefined;
 
 /**
- * 读取全部已归档的会话（`GET /api/sessions?archived=only`），首次进入“已归档”视图时才读；读过之后靠 SSE 保持新鲜。
+ * 读取全部已归档的会话（`GET /api/sessions?archived=only`），设置“历史”里的已归档列表第一次画出来时才读；读过之后靠 SSE 保持新鲜。
  * `force` 用于重试与重连后的静默重读。服务不懂归档（老服务）时什么也不做；读取失败会抛出，调用方决定怎么说（视图里是内联的“重试”）。
  * 同一时刻只读一份：在途时再调用返回同一个 Promise。
  */
@@ -71,17 +71,15 @@ export function loadArchived(options: { force?: boolean } = {}): Promise<void> {
 /** 没被归档的原因，按“最主要的一个”挑文案；键写成字面量，词典的死键检查才认得它们。 */
 const KEPT_TEXT: Record<BlockReason, string> = {
   working: "archive.keptWorking",
-  idle: "archive.keptIdle",
   pending: "archive.keptPending",
 };
 
 const BLOCK_TEXT: Record<BlockReason, string> = {
   working: "archive.blockedWorking",
-  idle: "archive.blockedIdle",
   pending: "archive.blockedPending",
 };
 
-/** 菜单项禁用时给的原因（悬停 / 读屏）：数字来自摘要里的事实（在工作的、待命的、消息未确认的会话数），不是网页编的。 */
+/** 菜单项禁用时给的原因（悬停 / 读屏）：数字来自摘要里的事实（在工作的、消息未确认的会话数），不是网页编的。 */
 export function blockedText(blocked: Blocked, t: TFunction): string {
   return t(BLOCK_TEXT[blocked.reason], { n: blocked.n });
 }

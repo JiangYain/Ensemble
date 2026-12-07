@@ -2,7 +2,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, vi } from "vitest";
 import { TEST_CAPABILITIES } from "@shared/testing";
-import type { HarnessId, HarnessInfo, ModelInfo } from "@shared/types";
+import type { FastMode, HarnessId, HarnessInfo, ModelInfo } from "@shared/types";
 import { api } from "../../lib/api";
 import { setLang, store } from "../../lib/app";
 import { SettingsWindow } from "./SettingsWindow";
@@ -30,7 +30,7 @@ export const harness = (patch: Partial<HarnessInfo> = {}): HarnessInfo => ({
 });
 
 interface Pending {
-  allowed: string[] | null;
+  allowed: string[] | null | undefined;
   resolve(): void;
   reject(error: Error): void;
 }
@@ -38,30 +38,38 @@ interface Pending {
 /**
  * 执行端分区测试的公共装置，在 describe 里调用（钩子随之注册进那个 describe）。
  * 假服务只按请求保存：null 解除限制，数组始终是精确名单；档位按整份快照替换，省略表示不改动。
- * pending / calls / effortCalls / stats 是同一份对象，每个用例开始前清空，可以放心解构。
+ * Fast 策略：省略＝不改动，保存 off 清掉这一项；名单省略（只改 Fast 的请求）不动名单、档位、默认模型，也不动设置损坏的标记。
+ * pending / calls / effortCalls / defaultCalls / fastCalls / stats 是同一份对象，每个用例开始前清空，可以放心解构。
  */
 export function installRig() {
   let host: HTMLDivElement;
   let root: ReturnType<typeof createRoot>;
   const pending: Pending[] = [];
-  const calls: (string[] | null)[] = [];
+  /** 每次保存带的名单：undefined＝没带（只改 Fast 的请求），null＝解除限制，数组＝精确名单。 */
+  const calls: (string[] | null | undefined)[] = [];
   const effortCalls: (Record<string, string[]> | undefined)[] = [];
   /** 每次保存带的默认模型：undefined＝没带（不改动），null＝清掉，字符串＝指定。 */
   const defaultCalls: (string | null | undefined)[] = [];
+  /** 每次保存带的 Fast 策略：undefined＝没带（不改动）。 */
+  const fastCalls: (FastMode | undefined)[] = [];
   const stats = { inFlight: 0, peak: 0 };
   let current: HarnessInfo;
 
-  const serverView = (allowed: string[] | null, efforts?: Record<string, string[]>, chosen?: string | null): HarnessInfo => {
-    const { allowedModels: _drop, allowedEfforts: _kept, userDefaultModel: _chosen, modelSettingsIssue: _issue, ...rest } = current;
+  const serverView = (allowed: string[] | null | undefined, efforts?: Record<string, string[]>, chosen?: string | null, fastMode?: FastMode): HarnessInfo => {
+    const { allowedModels: previous, allowedEfforts: _kept, userDefaultModel: _chosen, modelSettingsIssue: issue, fastMode: previousFast, ...rest } = current;
+    const list = allowed === undefined ? (previous ?? null) : allowed;
     const saved = efforts ?? current.allowedEfforts;
     // 与真服务端同一条规则：省略＝不改动，null＝清掉；新名单把它排除在外时一并清掉。
     const wanted = chosen === undefined ? current.userDefaultModel : chosen ?? undefined;
-    const user = wanted !== undefined && (allowed === null || allowed.includes(wanted)) ? wanted : undefined;
+    const user = wanted !== undefined && (list === null || list.includes(wanted)) ? wanted : undefined;
+    const fast = fastMode === undefined ? previousFast : fastMode === "off" ? undefined : fastMode;
     return {
       ...rest,
-      ...(allowed === null ? {} : { allowedModels: allowed }),
+      ...(allowed === undefined && issue ? { modelSettingsIssue: issue } : {}),
+      ...(list === null ? {} : { allowedModels: list }),
       ...(saved && Object.keys(saved).length > 0 ? { allowedEfforts: saved } : {}),
       ...(user === undefined ? {} : { userDefaultModel: user }),
+      ...(fast === undefined ? {} : { fastMode: fast }),
     };
   };
 
@@ -71,12 +79,14 @@ export function installRig() {
     calls.length = 0;
     effortCalls.length = 0;
     defaultCalls.length = 0;
+    fastCalls.length = 0;
     stats.inFlight = 0;
     stats.peak = 0;
-    vi.spyOn(api, "setAllowedModels").mockImplementation((_id: HarnessId, allowed, efforts, chosen) => {
+    vi.spyOn(api, "setAllowedModels").mockImplementation((_id: HarnessId, allowed, efforts, chosen, fastMode) => {
       calls.push(allowed);
       effortCalls.push(efforts);
       defaultCalls.push(chosen);
+      fastCalls.push(fastMode);
       stats.inFlight += 1;
       stats.peak = Math.max(stats.peak, stats.inFlight);
       return new Promise((resolve, reject) => {
@@ -84,7 +94,7 @@ export function installRig() {
           allowed,
           resolve: () => {
             stats.inFlight -= 1;
-            current = serverView(allowed, efforts, chosen);
+            current = serverView(allowed, efforts, chosen, fastMode);
             resolve({ harness: current });
           },
           reject: (error) => {
@@ -161,5 +171,48 @@ export function installRig() {
   const picks = (): string[] => rows().filter((row) => pickOf(row.querySelector(".mrow-name")!.textContent!)?.checked).map((row) => row.querySelector(".mrow-name")!.textContent!);
   const chips = (): string[] => rows().flatMap((row) => [...row.querySelectorAll(".chip")].map((chip) => `${row.querySelector(".mrow-name")!.textContent}:${chip.textContent}`));
 
-  return { pending, calls, effortCalls, defaultCalls, stats, show, rows, rowOf, itemOf, moreOf, regionOf, levelsOf, levelInput, expand, marks, tick, bulk, count, settle, type, pickOf, picks, chips };
+  /** 别的页面（或别的宿主）改了服务端的设置：这一页不知道，要等到下一份回执才看得到。 */
+  const elsewhere = (patch: Partial<HarnessInfo>): void => {
+    current = { ...current, ...patch };
+  };
+
+  /** Fast 默认策略的单选组（执行端卡片里的 Fast 分区；这个执行端没有 Fast 可设就是 null）、选中的那格的字、点一格。 */
+  const fastGroup = (): HTMLElement | null => document.body.querySelector<HTMLElement>(".fast-control");
+  const fastLabel = (): string | undefined => fastGroup()?.querySelector('[role="radio"][aria-checked="true"]')?.textContent ?? undefined;
+  const fastPick = (label: string): void => {
+    const found = [...(fastGroup()?.querySelectorAll<HTMLButtonElement>('[role="radio"]') ?? [])].find((button) => button.textContent === label);
+    if (!found) throw new Error(`no fast option ${label}`);
+    act(() => found.click());
+  };
+
+  return {
+    pending,
+    calls,
+    effortCalls,
+    defaultCalls,
+    fastCalls,
+    stats,
+    show,
+    rows,
+    rowOf,
+    itemOf,
+    moreOf,
+    regionOf,
+    levelsOf,
+    levelInput,
+    expand,
+    marks,
+    tick,
+    bulk,
+    count,
+    settle,
+    type,
+    pickOf,
+    picks,
+    chips,
+    elsewhere,
+    fastGroup,
+    fastLabel,
+    fastPick,
+  };
 }

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { holdLayout, memoryOf } from "./arrival-hold";
 import { HeldLayout } from "./arrival-memory";
 import { holder, optionsOf, WINDOWS } from "./arrival.columns.fixtures";
-import { agent, moved, roots, spot } from "./arrival.fixtures";
+import { agent, moved, roots, spot, withStationaryCards } from "./arrival.fixtures";
 import { layoutScene, type Area, type LayoutOptions } from "./layout";
 import { overlapsOf } from "./layout.fixtures";
 
@@ -37,7 +37,7 @@ describe("规划的位置与规则的位置谁胜出", () => {
 
   it("规划没有挪已有的卡、新卡的位置与规则给的一样：持有的就是规划本身（同一个对象），不另造一份", () => {
     const options = optionsOf(DESK.area);
-    const all = roots(KEY, 27);
+    const all = roots(KEY, 28);
     const held = new HeldLayout();
     const known = new Set<string>();
     const show = (k: number) => {
@@ -46,27 +46,28 @@ describe("规划的位置与规则的位置谁胜出", () => {
       for (const node of out.nodes) known.add(node.id);
       return { plan, out };
     };
-    show(24);
-    for (const k of [25, 26, 27]) {
+    // 四列网格里，r25 已经占了第七行的第一格，接下来三个会话填满这一行，来源卡也保持原位。
+    show(25);
+    for (const k of [26, 27, 28]) {
       const { plan, out } = show(k);
       expect(out, `第 ${k} 个`).toBe(plan);
     }
   });
 
   it("规划没有挪任何已有的卡（来源卡也没动）、规划给的位置合法，但规则要的是另一格：让位给规则，持有的不是规划本身；不给取景区域就用规划的位置", () => {
-    // 规划用的区域很高：24 个根会话是 2 列 × 12 行（来源卡在上面），第 25 个只是在最下面另起一行——已有的卡原封不动，规划给的落点既空着又合法。
+    // 高窗口把 24 个根会话排成两列十二行，r25 开第十三行。固定已有卡的位置，单独检验规划给新卡的这个空格何时让位。
     const tall: Area = { w: DESK.area.w, h: 3000 };
     const base = layoutScene(roots(KEY, 24), optionsOf(tall));
     const known = new Set(base.nodes.map((n) => n.id));
-    const plan = layoutScene(roots(KEY, 25), optionsOf(tall));
+    const plan = withStationaryCards(layoutScene(roots(KEY, 25), optionsOf(tall)), base);
     expect(moved(base, plan), "前提：规划没有挪任何已有的卡，来源卡也没动").toEqual([]);
-    expect(spot(plan, agent("r25")), "前提：规划把 r25 排在新一行的最左一格").toEqual({ x: 0, y: 1768 });
+    expect(spot(plan, agent("r25")), "前提：规划把 r25 排在新一行的首个会话格").toEqual({ x: 280, y: 1632 });
 
-    // 1440×900 的取景区域里：再长一行（2 列 × 13 行）缩到 38%，另起第三列（3 列 × 12 行）是 41%——规则要的是第三列的顶格。
+    // 取景区域高 710。长一行后外框高 1744，可用 40.7%；开第三个会话列时高 1608、宽 1088，可用 44.2%。
     const held = holdLayout(plan, memoryOf(base), (id) => known.has(id), DESK.area);
     expect(held.mode).toBe("hold");
     expect(held.layout).not.toBe(plan);
-    expect(spot(held.layout, agent("r25")), "让位给规则").toEqual({ x: 560, y: 136 });
+    expect(spot(held.layout, agent("r25")), "让位给规则").toEqual({ x: 840, y: 0 });
     expect(moved(base, held.layout)).toEqual([]);
     expect(overlapsOf(held.layout)).toEqual([]);
 

@@ -6,24 +6,29 @@ import { errorMessage } from "@shared/format";
 import { isModelId } from "@shared/models";
 import { describeNameFault, normalizeProfileName, PROFILE_FIELD_MAX, PROFILE_LIMIT, profileNameFault, type ProfileEntry, type ProfileSpec, type ProfilesView } from "@shared/profiles";
 import type { ConcurrencySetting, ConcurrencyValue, RetentionSettings } from "@shared/protocol";
-import type { HarnessId, ModelSettingsView } from "@shared/types";
+import type { FastMode, HarnessId, ModelSettingsView } from "@shared/types";
 import { writeFileAtomic } from "./atomic-file";
 import { EnsembleError, type ErrorCode } from "./errors";
 import type { Logger } from "./logger";
 import {
   asObject,
+  cleanFastDefaults,
   emptyFile,
   encodeFile,
   isAccessLevel,
   isBounded,
+  isFastMode,
   normalizeEfforts,
   parseFile,
+  parseHarness,
   type Efforts,
   type HarnessSettings,
+  type ParsedFile,
   type ProfileFields,
   type Profiles,
   type RetentionFields,
   type SettingsFile,
+  type StoredFastMode,
   type StoredProfile,
   type StoredRetention,
 } from "./settings-file";
@@ -34,19 +39,23 @@ import {
  * 放在服务端而不是浏览器里：Codex、Cursor 等不同宿主拉起的 MCP 桥和网页连的是同一个服务，
  * 它们看到的必须是同一份设置；服务重启、换一个浏览器、换一个宿主都不应该丢。
  *
- * 目前有三项，都属于“某个执行端开放给主 Agent 的东西”，一起读写、一起落盘：
+ * 目前有四项，都属于“某个执行端开放给主 Agent 的东西”，一起读写、一起落盘：
  * - allowedModels：开放的模型；
  * - allowedEfforts：按模型 id 记录允许选用的推理档位（旧文件没有这一项，等于档位不设限）；
  * - userDefaultModel：用户指定的默认模型（旧文件没有这一项，等于沿用执行端自己的默认）。它与 allowedModels 一起落盘，
  *   是为了让“新名单把它排除在外”与“清掉它”发生在同一次写入里：任何时刻磁盘上都不会有“默认模型没被开放”的中间状态
- *   （手改文件造成的除外——那种失效由规则层如实说明，见 shared/models.ts）。
+ *   （手改文件造成的除外——那种失效由规则层如实说明，见 shared/models.ts）；
+ * - fastMode：用户对这个执行端 Fast（更快的速度档）的策略：`on` 默认用 Fast，`disabled` 不允许用，没写＝`off`（默认标准速度、仍允许按次选择）。
+ *   文件里只会有 on 或 disabled：保存 off 就是删掉这个键（条目里没有别的东西时整条也删掉，文件回到没有这项设置之前的样子）。
+ *   它与上面三项各管各的：只改它的保存（`setFastMode`，没带名单）与只改名单的保存（没带 fastMode）互不动对方的取值，
+ *   两者都在 `update` 的同一条队列里、轮到自己时才读基线，谁也不会拿旧快照把对方刚存的取舍写丢。
  * 文件里认不出的执行端条目、条目里认不出的字段原样保留，不会因为这一版不认识就被抹掉。
  *
- * 顶层还有 `profiles`（委派角色：名字 → 执行端 / 模型 / 推理强度 / 访问权限，规则见 shared/profiles.ts），与 `harnesses` 同级、
+ * 顶层还有 `profiles`（委派角色：名字 → 执行端 / 模型 / 推理强度 / 访问权限 / fast，规则见 shared/profiles.ts；`fast` 是布尔值，
+ * `false` 是用户明确选的标准速度、原样保留，没写＝沿用执行端的 fastMode，所以回到“沿用”就是删掉这个键），与 `harnesses` 同级、
  * 同一个文件、同一条写盘队列——两类设置的写入互相看得到对方最新的内容，谁也不会用旧快照把对方的改动写丢。没有角色时不写这个键，
  * 文件与没有这项功能之前完全一样。顶层认不出的键（以后的版本、别的功能加的）同样原样保留：对任何顶层键都成立，不是只认得 `profiles`。
- * 新增一个顶层设置时：在 settings-file.ts 的 KNOWN_TOP_LEVEL 里登记、在 parseFile 里取出、在 serialize 里写出，再在这里写一个 plan 函数、
- * 经同一个 `update` 提交。
+ * 顶层设置在 settings-file.ts 的 KNOWN_TOP_LEVEL 里登记、在 parseFile 里取出、在 serialize 里写出。通过服务修改的设置经 `update` 提交。
  *
  * 顶层 `maxConcurrentRuns` 是全局并发运行数上限：正整数（1–1000），或字符串 "unlimited"（不设上限）；没有这个键＝用户没指定，
  * 回落到环境变量 / 内置默认（合成规则见 concurrency.ts）。它与执行端、角色同文件、同一条写盘队列，用上面那套方式新增。
@@ -62,7 +71,7 @@ import {
  *
  * 分工：文件内容的编解码（解析、保留认不出的内容、写回）在 settings-file.ts；这里管读、提交的取值检查，
  * 以及“排队、落盘、替换内存、通知”这唯一一个提交点（`update`）。五种写入（执行端设置、角色新增或改写、角色改名、并发上限、留存策略）
- * 各自只写一个 plan 函数：轮到自己时拿到当前的整份设置（内存里最近一次落盘的那份，不重新读盘，见 `update`），
+ * 各自只写一个 plan 函数：轮到自己时拿到内存里最近一次落盘的设置，
  * 返回下一版加上要通知谁，或者返回 undefined 表示没有变化；
  * 落盘、替换内存、通知，以及监听器抛错的隔离，都不在它们手里。
  */
@@ -116,7 +125,7 @@ type Plan = (current: SettingsFile) => Change | undefined;
 
 export class SettingsStore {
   /**
-   * 当前的整份设置：启动时读入，之后只在落盘成功之后才被替换，所以它就是最近一次落盘的那一份（写盘时不会重新读盘，见 `update`）。
+   * 当前的设置快照：启动时读入，之后只在落盘成功之后才被替换。Codex 启动覆盖项见 `codexConfigOverrides`。
    * undefined：已有文件无法读取或无法识别，不能当成一份空设置。
    */
   private data: SettingsFile | undefined;
@@ -142,12 +151,30 @@ export class SettingsStore {
     if (!this.data) return { modelSettingsIssue: "unreadable_file" };
     const entry = this.data.harnesses.get(harness);
     if (entry?.ok === false) return { modelSettingsIssue: "invalid_entry" };
-    const { allowedModels, allowedEfforts, userDefaultModel } = entry?.value ?? {};
+    const { allowedModels, allowedEfforts, userDefaultModel, fastMode } = entry?.value ?? {};
     return {
       ...(allowedModels === undefined ? {} : { allowedModels: [...allowedModels] }),
       ...(allowedEfforts === undefined ? {} : { allowedEfforts: cloneEfforts(allowedEfforts) }),
       ...(userDefaultModel === undefined ? {} : { userDefaultModel }),
+      // 没写＝off：不带这个字段，读者按 `?? "off"` 处理；这样没用过这项设置的执行端，对外的样子与加这一项之前完全一样。
+      ...(fastMode === undefined ? {} : { fastMode }),
     };
+  }
+
+  /** Codex 每次启动 app-server 时读取这项设置，支持服务运行期间从文件更新。 */
+  async codexConfigOverrides(): Promise<readonly string[]> {
+    const latest = await this.readDisk();
+    if (latest?.ok === false) {
+      const details = "error" in latest ? { error: latest.error } : { reason: latest.reason };
+      this.log.warn("could not read Codex config overrides; starting without overrides", { file: this.file, ...details });
+      return [];
+    }
+    const overrides = latest?.data.codexConfigOverrides;
+    if (overrides?.ok === false) {
+      this.log.warn("invalid codexConfigOverrides in settings.json; starting without overrides", { file: this.file });
+      return [];
+    }
+    return overrides?.value ?? [];
   }
 
   onChange(listener: SettingsListener): () => void {
@@ -240,19 +267,36 @@ export class SettingsStore {
    * 省略表示不改动已有记录（旧版页面只会发模型名单），传 `{}` 则清空。
    * `userDefault` 是用户指定的默认模型：字符串＝指定（有限制时必须在这次的名单里），`null`＝清掉（回到执行端自己的默认），
    * 省略＝不改动。已指定的默认被这次的名单排除在外（含空名单）时，在同一次写入里清掉；不设限（`null` 名单）则保留。
+   * `fastMode` 是用户对这个执行端 Fast 的策略：`on` / `disabled` 指定，`off` 清掉（回到默认，文件里不再有这个键），省略＝不改动——
+   * 旧版页面只会发名单，保存名单不会动它。想只改它、不碰名单，用 `setFastMode`。
    * 落盘成功之后才生效并通知，写失败就抛出、内存里的设置不变，这样页面上看到的与磁盘上的不会分叉。
    */
-  setAllowedModels(harness: HarnessId, allowed: readonly string[] | null, efforts?: Readonly<Record<string, readonly string[]>>, userDefault?: string | null): Promise<void> {
-    return this.update("models", (current) => planModels(current, harness, allowed, efforts, userDefault));
+  setAllowedModels(
+    harness: HarnessId,
+    allowed: readonly string[] | null,
+    efforts?: Readonly<Record<string, readonly string[]>>,
+    userDefault?: string | null,
+    fastMode?: FastMode,
+  ): Promise<void> {
+    return this.update("models", (current) => planModels(current, harness, { allowed, efforts, userDefault, fastMode }));
+  }
+
+  /**
+   * 只改某个执行端的 Fast 策略（`on` / `disabled` / `off`，规则同 `setAllowedModels` 的 `fastMode`）：名单、档位、默认模型与认不出的字段原样保留。
+   * 轮到它时才读基线——与另一个标签页同时保存名单时，谁也不会拿旧快照把对方刚存的取舍写丢。
+   * 新值与已存的相同就什么也不做（不写盘、不通知）。条目损坏时：损坏只出在 fastMode 上（去掉它其余都合格）的就地修好，
+   * 别处也坏了的拒绝——不能拿“没有限制”悄悄顶替一份读不懂的名单，用户要先在页面里重新保存名单。
+   */
+  setFastMode(harness: HarnessId, fastMode: FastMode): Promise<void> {
+    return this.update("models", (current) => planModels(current, harness, { fastMode }));
   }
 
   /**
    * 所有设置写入共用的提交点，只有这里落盘、替换内存、通知：
    * 先排队——同一时刻只有一次写，后来的在前一次落盘（或失败）之后才轮到；轮到时取内存里的当前整份设置（`this.data`）交给 `plan` 算下一版，
-   * 不重新读盘。`this.data` 只在 `open` 读入文件时和这里落盘成功之后才被替换（写失败不动它），所以它就是最近一次落盘的那一份：
+   * `this.data` 只在 `open` 读入文件时和这里落盘成功之后才被替换（写失败不动它），所以它就是最近一次落盘的那一份：
    * 不论前一次是哪一项设置、成功还是失败，后一次看到的基线都是对的。
-   * 前提是这个文件只有本进程在写（同一个状态目录靠服务锁只起一个服务，见 service.ts 的 acquireLock）。服务运行期间手改 settings.json，
-   * 本进程看不到，下一次写入还会把内存里的整份写回、盖掉手改的内容；手改要在服务停止时做，下次启动才会读入。
+   * Codex 覆盖项允许手改，写盘前从磁盘带回这一项。其它设置仍取内存快照；同一状态目录只允许一个服务提交设置。
    * 落盘成功之后才替换内存、再同步通知；写失败就抛出，内存里的设置不变，页面上看到的与磁盘上的不会分叉。
    */
   private update(area: Area, plan: Plan): Promise<void> {
@@ -264,6 +308,13 @@ export class SettingsStore {
       }
       const change = plan(current);
       if (change === undefined) return;
+      const latest = await this.readDisk();
+      if (latest === undefined || latest.ok) {
+        const overrides = latest?.data.codexConfigOverrides;
+        if (overrides === undefined) delete change.next.codexConfigOverrides;
+        else change.next.codexConfigOverrides = overrides;
+      }
+      change.next.harnesses = cleanFastDefaults(change.next.harnesses);
       await this.persist(change.next);
       this.data = change.next;
       this.notify(change.notice);
@@ -301,18 +352,24 @@ export class SettingsStore {
     }
   }
 
-  private async load(): Promise<void> {
-    let raw: string;
+  private async readDisk(): Promise<ParsedFile | { ok: false; error: unknown } | undefined> {
     try {
-      raw = await readFile(this.file, "utf8");
+      return parseFile(await readFile(this.file, "utf8"));
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") this.data = emptyFile();
-      else this.log.error("settings file could not be read; new delegations are blocked", { file: this.file, error });
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") return { ok: false, error };
+      return undefined;
+    }
+  }
+
+  private async load(): Promise<void> {
+    const parsed = await this.readDisk();
+    if (parsed === undefined) {
+      this.data = emptyFile();
       return;
     }
-    const parsed = parseFile(raw);
     if (!parsed.ok) {
-      this.log.error("settings file could not be used; new delegations are blocked", { file: this.file, reason: parsed.reason });
+      if ("error" in parsed) this.log.error("settings file could not be read; new delegations are blocked", { file: this.file, error: parsed.error });
+      else this.log.error("settings file could not be used; new delegations are blocked", { file: this.file, reason: parsed.reason });
       return;
     }
     this.data = parsed.data;
@@ -347,13 +404,22 @@ export class SettingsStore {
 
 // ───────────────────────── 各项设置的修改（只算下一版，不碰存储） ─────────────────────────
 
-function planModels(
-  current: SettingsFile,
-  harness: HarnessId,
-  allowed: readonly string[] | null,
-  efforts: Readonly<Record<string, readonly string[]>> | undefined,
-  userDefault: string | null | undefined,
-): Change | undefined {
+/**
+ * 一次执行端设置的保存要改什么：省略（undefined）的项＝不改动。名单的 `null` 是“去掉限制”，与省略不同。
+ * 没带名单的只有“只改快速策略”的补丁：此时 efforts 与 userDefault 也不会有（它们跟名单一起保存），planModels 照此校验。
+ */
+interface ModelsPatch {
+  allowed?: readonly string[] | null | undefined;
+  efforts?: Readonly<Record<string, readonly string[]>> | undefined;
+  userDefault?: string | null | undefined;
+  fastMode?: FastMode | undefined;
+}
+
+function planModels(current: SettingsFile, harness: HarnessId, patch: ModelsPatch): Change | undefined {
+  const { allowed, efforts, userDefault, fastMode } = patch;
+  if (allowed === undefined && (fastMode === undefined || efforts !== undefined || userDefault !== undefined)) {
+    throw new EnsembleError("invalid_request", "Send the allowed models (with their efforts and default model), or fastMode on its own.");
+  }
   if (allowed?.some((id) => !isModelId(id))) {
     throw new EnsembleError("invalid_request", "Model ids must be non-empty and cannot start or end with whitespace.");
   }
@@ -361,38 +427,74 @@ function planModels(
   if (nextEfforts === "invalid") {
     throw new EnsembleError("invalid_request", "Each model's allowed efforts must be a non-empty list of non-empty names without leading or trailing whitespace.");
   }
-  const next = allowed === null ? undefined : [...new Set(allowed)];
+  if (fastMode !== undefined && !isFastMode(fastMode)) {
+    throw new EnsembleError("invalid_request", 'Fast mode must be "off", "on" or "disabled".');
+  }
+  // 这次明确给出的名单（去重）：null＝去掉限制；undefined＝没带名单（只改快速策略），沿用已存的。
+  const given = allowed === undefined || allowed === null ? allowed : [...new Set(allowed)];
   if (typeof userDefault === "string") {
     if (!isModelId(userDefault)) {
       throw new EnsembleError("invalid_request", "The default model id must be non-empty and cannot start or end with whitespace.");
     }
-    if (next !== undefined && !next.includes(userDefault)) {
-      throw new EnsembleError("model_not_allowed", `Model "${userDefault}" cannot be the default: it is not among the allowed models.`, { requested: userDefault, allowed: next });
+    if (Array.isArray(given) && !given.includes(userDefault)) {
+      throw new EnsembleError("model_not_allowed", `Model "${userDefault}" cannot be the default: it is not among the allowed models.`, { requested: userDefault, allowed: given });
     }
   }
   const previous = current.harnesses.get(harness);
-  // 损坏的条目里的旧档位、旧默认不能当作“不改动”留下来，否则永远修不好。
-  const keptEfforts = previous?.ok === false ? undefined : previous?.value.allowedEfforts;
-  const keptDefault = previous?.ok === false ? undefined : previous?.value.userDefaultModel;
+  // 条目损坏（手改出来的）时，旧的名单、档位、默认模型与快速策略都不可信，不能当作“不改动”留下来，否则永远修不好：
+  // - 保存名单：整条改写，旧值作废，只有认不出的字段带过去；
+  // - 只改快速策略（没带名单）：旧名单不是这次要改的东西，不能为了“修”而抹掉它（“没有名单”就是不设限）。损坏只出在快速策略上
+  //   （去掉它其余都合格）的，其余原样、只换快速策略；别处也坏了（或条目根本不是对象）的拒绝，说明白，让用户先重新保存名单。
+  const base = previous?.ok === false ? (allowed === undefined ? soundApartFromFast(previous.value) : undefined) : previous?.value;
+  if (previous?.ok === false && allowed === undefined && base === undefined) {
+    throw new EnsembleError(
+      "model_settings_unavailable",
+      `The model settings for harness "${harness}" in settings.json are not valid, so its fast mode cannot be changed on its own. Save its model list in Ensemble Settings first (that replaces the entry), then change fast mode.`,
+      { harness },
+    );
+  }
+  const keptModels = base?.allowedModels;
+  const keptEfforts = base?.allowedEfforts;
+  const keptDefault = base?.userDefaultModel;
+  const keptFast = base?.fastMode;
+  const next = given === undefined ? keptModels : given === null ? undefined : given;
   const resultEfforts = efforts === undefined ? keptEfforts : nextEfforts;
   const requestedDefault = userDefault === undefined ? keptDefault : userDefault ?? undefined;
-  // 新名单把默认模型排除在外：同一次写入里清掉，磁盘上不留“默认没被开放”的状态。
-  const resultDefault = requestedDefault !== undefined && next !== undefined && !next.includes(requestedDefault) ? undefined : requestedDefault;
-  if (previous?.ok !== false && sameList(previous?.value.allowedModels, next) && sameEfforts(keptEfforts, resultEfforts) && keptDefault === resultDefault) return undefined;
+  // 新名单把默认模型排除在外：同一次写入里清掉，磁盘上不留“默认没被开放”的状态。只改快速策略时没有新名单，已存的默认
+  // （哪怕手改成了失效的）不归这次管：失效由规则层如实说明（见 shared/models.ts 的 staleDefault），不在这里悄悄清掉。
+  const resultDefault = Array.isArray(given) && requestedDefault !== undefined && !given.includes(requestedDefault) ? undefined : requestedDefault;
+  // off 就是没写：保存 off 把键删掉，文件里只会有 on 或 disabled。
+  const resultFast: StoredFastMode | undefined = fastMode === undefined ? keptFast : fastMode === "off" ? undefined : fastMode;
+  const unchanged = previous?.ok !== false && sameList(keptModels, next) && sameEfforts(keptEfforts, resultEfforts) && keptDefault === resultDefault && keptFast === resultFast;
+  const redundantOff = fastMode === "off" && previous?.ok && (previous.explicitOff || Object.keys(previous.value).length === 0);
+  if (unchanged && !redundantOff) return undefined;
 
   const harnesses = new Map(current.harnesses);
-  const { allowedModels: _models, allowedEfforts: _efforts, userDefaultModel: _default, ...fields } = asObject(previous?.value) ?? {};
+  const { allowedModels: _models, allowedEfforts: _efforts, userDefaultModel: _default, fastMode: _fast, ...fields } = asObject(previous?.value) ?? {};
   const entry: HarnessSettings = {
     ...fields,
     ...(next === undefined ? {} : { allowedModels: next }),
     ...(resultEfforts === undefined ? {} : { allowedEfforts: resultEfforts }),
     ...(resultDefault === undefined ? {} : { userDefaultModel: resultDefault }),
+    ...(resultFast === undefined ? {} : { fastMode: resultFast }),
   };
   if (Object.keys(entry).length === 0) harnesses.delete(harness);
   else harnesses.set(harness, { ok: true, value: entry });
 
   // 基于当前的整份文件改，角色与认不出的顶层键原样带着。
-  return { next: { ...current, harnesses }, notice: { kind: "model", harness } };
+  return { next: { ...current, harnesses }, ...(unchanged ? {} : { notice: { kind: "model", harness } }) };
+}
+
+/**
+ * 损坏的条目能不能只改快速策略就地修好：去掉 fastMode 之后其余各项都合格（损坏只出在快速策略上），就返回这些仍然可信的设置——
+ * 它们是用户存过的，不能因为这次只改了快速策略就被抹掉。别处也坏了、或条目根本不是对象，返回 undefined。
+ */
+function soundApartFromFast(raw: unknown): HarnessSettings | undefined {
+  const entry = asObject(raw);
+  if (!entry) return undefined;
+  const { fastMode: _fast, ...rest } = entry;
+  const parsed = parseHarness(rest);
+  return parsed.ok ? parsed.value : undefined;
 }
 
 function planProfile(current: SettingsFile, rawName: string, profile: ProfileSpec | null, create: boolean): Change | undefined {
@@ -414,12 +516,14 @@ function planProfile(current: SettingsFile, rawName: string, profile: ProfileSpe
     throw new EnsembleError("invalid_request", `At most ${PROFILE_LIMIT} roles can be defined. Delete one before adding another.`);
   }
   // 原条目里认不出的字段带过去；原条目整条不合格时没有可信的字段，直接被这次的内容替换（用户正是在修它）。
-  const { harness: _harness, model: _model, effort: _effort, access: _access, ...extras } = previous?.ok ? previous.value : ({} as ProfileFields);
+  // fast 与别的字段一样：这次给出的取值就是全部，false 原样写出（用户明确选的标准速度），没给（回到“沿用执行端设置”）就删键。
+  const { harness: _harness, model: _model, effort: _effort, access: _access, fast: _fast, ...extras } = previous?.ok ? previous.value : ({} as ProfileFields);
   const value: ProfileFields = {
     harness: spec.harness,
     ...(spec.model === undefined ? {} : { model: spec.model }),
     ...(spec.effort === undefined ? {} : { effort: spec.effort }),
     ...(spec.access === undefined ? {} : { access: spec.access }),
+    ...(spec.fast === undefined ? {} : { fast: spec.fast }),
     ...extras,
   };
   if (previous?.ok && sameProfile(previous.value, value)) return undefined;
@@ -512,11 +616,14 @@ function checkedSpec(profile: ProfileSpec): ProfileSpec {
   if (profile.access !== undefined && !isAccessLevel(profile.access)) {
     throw new EnsembleError("invalid_request", 'A role\'s access must be "full" or "read_only".');
   }
+  if (profile.fast !== undefined && typeof profile.fast !== "boolean") {
+    throw new EnsembleError("invalid_request", "A role's fast must be true or false (leave it out to follow the harness's fast mode).");
+  }
   return profile;
 }
 
 function sameProfile(a: ProfileSpec, b: ProfileSpec): boolean {
-  return a.harness === b.harness && a.model === b.model && a.effort === b.effort && a.access === b.access;
+  return a.harness === b.harness && a.model === b.model && a.effort === b.effort && a.access === b.access && a.fast === b.fast;
 }
 
 /**
@@ -531,13 +638,14 @@ function findKey(profiles: Profiles, name: string): string | undefined {
 
 function entryView(name: string, stored: StoredProfile): ProfileEntry {
   if (!stored.ok) return { name, invalid: "entry" };
-  const { harness, model, effort, access } = stored.value;
+  const { harness, model, effort, access, fast } = stored.value;
   return {
     name,
     harness,
     ...(model === undefined ? {} : { model }),
     ...(effort === undefined ? {} : { effort }),
     ...(access === undefined ? {} : { access }),
+    ...(fast === undefined ? {} : { fast }),
     ...(profileNameFault(name) === undefined ? {} : { invalid: "name" as const }),
   };
 }

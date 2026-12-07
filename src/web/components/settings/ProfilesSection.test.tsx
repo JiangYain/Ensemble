@@ -108,6 +108,7 @@ describe("设置 · 角色（ProfilesSection）", () => {
     harness: select(row, "harness").value,
     model: select(row, "model").value,
     effort: select(row, "effort").value,
+    fast: select(row, "fast").value,
     access: select(row, "access").value,
   });
   const options = (element: HTMLSelectElement): HTMLOptionElement[] => [...element.querySelectorAll<HTMLOptionElement>("option")];
@@ -148,20 +149,23 @@ describe("设置 · 角色（ProfilesSection）", () => {
       expect(rows()).toHaveLength(0);
     });
 
-    it("列表取自 store，按服务端给的顺序（创建顺序）；四个下拉框的当前值与选项都来自真实的执行端与模型", () => {
+    it("按创建顺序展示角色，设置选项与模型目录一致", () => {
       show([verify, scout]);
       expect(rows().map((row) => nameInput(row).value)).toEqual(["verify", "scout"]);
-      expect(host.querySelector(".prof-cols")?.textContent).toBe("名称执行端模型推理强度访问权限");
+      expect(host.querySelector(".prof-cols")?.textContent).toBe("名称执行端模型推理强度Fast访问权限");
 
       const first = rowOf("verify");
-      expect(values(first)).toEqual({ harness: "codex", model: "m-big", effort: "high", access: "read_only" });
+      expect(values(first)).toEqual({ harness: "codex", model: "m-big", effort: "high", fast: "", access: "read_only" });
       expect(labels(select(first, "harness"))).toEqual(["Codex", "Pi"]);
       expect(labels(select(first, "model"))).toEqual(["默认 · Fast", "Fast", "Big", "Plain"]);
       expect(labels(select(first, "effort"))).toEqual(["默认", "低", "中", "高"]);
+      expect(labels(select(first, "fast"))).toEqual(["默认", "标准", "Fast"]);
+      expect(select(first, "fast").disabled).toBe(false);
+      expect(select(rowOf("scout"), "fast").disabled).toBe(true);
       expect(labels(select(first, "access"))).toEqual(["默认", "只读", "完全访问"]);
 
       // 没固定的项显示“默认”。
-      expect(values(rowOf("scout"))).toEqual({ harness: "pi", model: "", effort: "", access: "" });
+      expect(values(rowOf("scout"))).toEqual({ harness: "pi", model: "", effort: "", fast: "", access: "" });
     });
 
     it("每个下拉框都有完整的无障碍名字（“模型（verify）”），不靠位置猜；草稿叫“新角色”，写了名称就用名称", () => {
@@ -171,6 +175,7 @@ describe("设置 · 角色（ProfilesSection）", () => {
       expect(select(first, "harness").getAttribute("aria-label")).toBe("执行端（verify）");
       expect(select(first, "model").getAttribute("aria-label")).toBe("模型（verify）");
       expect(select(first, "effort").getAttribute("aria-label")).toBe("推理强度（verify）");
+      expect(select(first, "fast").getAttribute("aria-label")).toBe("Fast（verify）");
       expect(select(first, "access").getAttribute("aria-label")).toBe("访问权限（verify）");
 
       click(addButton());

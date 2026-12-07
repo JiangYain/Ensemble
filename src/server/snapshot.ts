@@ -32,8 +32,9 @@ import type { SessionId, SessionPhase, SessionStatus, SessionSummary } from "@sh
  * - 2：为此升版，版本 1 的快照一律作废、各自完整重放，两个方向都互相拒收，汇聚关系因此保留。同一次升版也覆盖投影里的一处改动：
  *   助手文字条目的键带上了 runId（见 projection-timeline.ts 的 itemKey），多次运行的会话里 `lastAssistantPreview` 的取值可能随之不同，
  *   版本 1 的快照里留着的是旧算法的结果。代价只是升级后的第一次启动把各会话多重放一遍。
+ * - 3：摘要包含执行端确认的 Fast 档位。版本 2 的摘要要从原事件重建。
  */
-export const SNAPSHOT_FORMAT = 2;
+export const SNAPSHOT_FORMAT = 3;
 
 /**
  * SessionSummary 的全部字段。这张表与 SessionSummary 逐项对应（Record<keyof SessionSummary, true>：漏写或多写都过不了类型检查），
@@ -47,6 +48,7 @@ export const SUMMARY_FIELDS: Record<keyof SessionSummary, true> = {
   runtime: true,
   model: true,
   effort: true,
+  fast: true,
   access: true,
   accessEnforcement: true,
   cwd: true,
@@ -191,6 +193,7 @@ function isSummary(value: unknown, sessionId: SessionId, lastSeq: number): value
     && isString(value["harness"])
     && isString(value["cwd"])
     && isString(value["taskPreview"])
+    && (value["fast"] === undefined || typeof value["fast"] === "boolean")
     && isString(value["createdAt"])
     && isString(value["updatedAt"])
     && isString(status) && Object.hasOwn(STATUSES, status)

@@ -66,6 +66,14 @@ a.cref-title:hover {
   vertical-align: middle;
 }
 
+/* 交接时上游可能还在进行（连接中、排队中、运行中）。这里画的是冻结在记录里的“当时的状态”，不是此刻的：
+   通用状态方块在这三种阶段会呼吸或向外扩散（components.css），放在这里会让人以为上游此刻还在动。
+   只关动画，形状与颜色照旧（它们表达的是“当时是什么阶段”）。 */
+.cref-phase .status-dot[data-phase],
+.cref-phase .status-dot[data-phase]::after {
+  animation: none;
+}
+
 /* 上游已经不在：只留文字，用一圈发丝线框出这句说明（形状，不是颜色）。 */
 .cref-gone {
   margin: 0;

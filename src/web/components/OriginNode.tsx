@@ -2,25 +2,42 @@ import { memo, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import type { OriginSummary } from "@shared/types";
 import { setOriginCollapsed } from "../lib/app";
 import { useContextMenuOpen } from "../lib/contextMenu";
-import { refTipLines, workspaceTipLine, workspaceUnknown } from "../lib/originText";
+import { originHostLabel, refTipLines, resolveOriginHost, workspaceTipLine, workspaceUnknown } from "../lib/originText";
 import { dateMinute, dateTime, pathName } from "../lib/text";
 import { useLang, useT } from "../lib/useT";
 import { originNodeId } from "../scene/layout";
 import type { SceneEngine } from "../scene/engine";
+import antigravityMark from "../marks/antigravity.svg";
 import { HarnessMark } from "./HarnessMark";
 import { Icon } from "./Icons";
 import { nodeKeyHandler } from "./nodeKeys";
 
-const MARKED_HOSTS = new Set(["codex", "cursor", "claude", "pi"]);
+export { resolveOriginHost };
+
+const MARKED_HOSTS = new Set(["codex", "cursor", "claude", "pi", "antigravity"]);
 
 /** 头部宿主图标的大小（墨迹长边）。与会话卡头部的模型图标同为 12，同一类头部图标一样大。 */
 const HEAD_MARK = 12;
 
 /** fit：画布节点里的画法，size 是图形墨迹的长边（线性图标的画布自带留白，所以放大一点）。 */
-export function HostMark({ host, size = 18, fit = false }: { host: OriginSummary["host"]; size?: number; fit?: boolean }): ReactNode {
-  if (MARKED_HOSTS.has(host)) return <HarnessMark harness={host} size={size} variant="bare" />;
+export function HostMark({
+  host,
+  label,
+  size = 18,
+  fit = false,
+}: {
+  host: OriginSummary["host"];
+  label?: string | undefined;
+  size?: number;
+  fit?: boolean;
+}): ReactNode {
+  const resolved = resolveOriginHost(host, label);
+  if (resolved === "antigravity") {
+    return <img className="harness-mark" data-harness="antigravity" src={antigravityMark} width={size} height={size} alt="" aria-hidden="true" draggable={false} />;
+  }
+  if (MARKED_HOSTS.has(resolved)) return <HarnessMark harness={resolved} size={size} variant="bare" />;
   const box = fit ? size * 1.2 : size;
-  if (host === "console") return <Icon name="user" size={box} />;
+  if (resolved === "console") return <Icon name="user" size={box} />;
   return <Icon name="terminal" size={box} />;
 }
 
@@ -73,10 +90,12 @@ export const OriginNode = memo(function OriginNode({ origin, count, running, sta
   const onKeyDown = useMemo(() => nodeKeyHandler(engine, originNodeId(origin.key)), [engine, origin.key]);
 
   const isUser = origin.kind === "user";
-  const title = isUser ? t("origin.user") : origin.hostLabel;
-  const named = !isUser && !MARKED_HOSTS.has(origin.host);
+  const hostName = originHostLabel(origin);
+  const title = isUser ? t("origin.user") : hostName;
+  const resolvedHost = resolveOriginHost(origin.host, origin.hostLabel);
+  const named = !isUser && !MARKED_HOSTS.has(resolvedHost);
   const tip = [
-    t("origin.tipHead", { host: origin.hostLabel }),
+    t("origin.tipHead", { host: hostName }),
     ...refTipLines(origin, t),
     workspaceTipLine(origin, t),
     `${t("origin.started")}: ${dateTime(startedAt, lang)}`,
@@ -106,7 +125,7 @@ export const OriginNode = memo(function OriginNode({ origin, count, running, sta
       onKeyDown={onKeyDown}>
       <header className="o-head">
         <span className="a-mark">
-          <HostMark host={origin.host} size={HEAD_MARK} fit />
+          <HostMark host={origin.host} label={origin.hostLabel} size={HEAD_MARK} fit />
         </span>
         <span className="o-label">{t("origin.head")}</span>
         {named ? <span className="a-model">{title}</span> : null}
@@ -133,7 +152,7 @@ export const OriginNode = memo(function OriginNode({ origin, count, running, sta
         </div>
         {dirRow ? <span className="o-sub">{stamp("num")}</span> : null}
         {hostTitle ? (
-          <span className="o-title" data-tip={`${t("origin.titleTip", { host: origin.hostLabel })}\n${hostTitle}`}>
+          <span className="o-title" data-tip={`${t("origin.titleTip", { host: hostName })}\n${hostTitle}`}>
             {hostTitle}
           </span>
         ) : null}

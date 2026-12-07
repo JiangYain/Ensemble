@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -194,6 +195,102 @@ describe("ContextRef", () => {
       expect(toggle()).toBeNull();
       // 上游还在，标题仍然可点。
       expect(link()?.textContent).toBe("Live title");
+    });
+  });
+
+  describe("取样时上游还没结束（连接中、排队中、运行中）", () => {
+    const PARTIAL = "Parser fixed, now running the te";
+    const partialResult = (patch: Partial<Extract<NonNullable<HandoffSample["result"]>, { found: true }>> = {}): NonNullable<HandoffSample["result"]> => ({
+      found: true,
+      label: "unlabeled",
+      runIndex: 1,
+      chars: PARTIAL.length,
+      sentChars: PARTIAL.length,
+      inProgress: true,
+      ...patch,
+    });
+
+    it.each([
+      ["starting", "连接中"],
+      ["queued", "排队中"],
+      ["running", "运行中"],
+    ] as const)("交接时是 %s：来历一行写“交接时：%s”，状态方块取记录里当时的阶段，不随上游现在的状态变（上游此刻已经完成）", (phase, label) => {
+      store.set({ sessions: { [UP]: summary(UP, { phase: "done" }) } });
+      mount(refOf({ sample: sampleOf({ phase, result: partialResult() }) }));
+
+      expect([...host.querySelectorAll(".cref-sub > *")].map((part) => part.textContent)).toEqual(["Codex", "gpt-x", `交接时：${label}`, `读取于 ${dateTime(AT, "zh")}`]);
+      expect(host.querySelector(".cref-phase .status-dot")?.getAttribute("data-phase")).toBe(phase);
+      expect(host.querySelector(".cref-phase .status-dot")?.getAttribute("aria-hidden")).toBe("true");
+    });
+
+    it("英文界面：同样写“Running at handover”", () => {
+      setLang("en");
+      store.set({ sessions: { [UP]: summary(UP) } });
+      mount(refOf({ sample: sampleOf({ phase: "running", result: partialResult() }) }));
+
+      expect([...host.querySelectorAll(".cref-sub > *")].map((part) => part.textContent).slice(0, 3)).toEqual(["Codex", "gpt-x", "Running at handover"]);
+    });
+
+    it("取样事实带着新字段（inProgress、earlierFinal、排队中的更新运行）：如实标明是当时已写下的部分与更早的最终回答", () => {
+      store.set({ sessions: { [UP]: summary(UP) } });
+      mount(refOf({ sample: sampleOf({ phase: "running", runCount: 2, result: partialResult({ runIndex: 2, earlierFinal: { runIndex: 1 } }) }) }));
+
+      expect(rows()).toEqual([
+        {
+          label: "结果",
+          main: `${PARTIAL.length} 个字符`,
+          notes: [
+            "取自第 2 次运行（共 2 次）",
+            "交接时仍在进行，这是已写下的部分",
+            "更早的第 1 次运行有最终回答，没有交",
+            "执行端没有把它标为最终回答",
+          ],
+        },
+      ]);
+      expect(host.querySelector(".cref-phase")?.textContent).toBe("交接时：运行中");
+
+      mount(
+        refOf({
+          sample: sampleOf({
+            phase: "queued",
+            runCount: 2,
+            result: { found: true, label: "final", runIndex: 1, chars: ANSWER.length, sentChars: ANSWER.length, latest: { runIndex: 2, status: "queued" } },
+          }),
+        }),
+      );
+      expect(rows()).toEqual([
+        {
+          label: "结果",
+          main: `${ANSWER.length} 个字符`,
+          notes: ["取自第 1 次运行（共 2 次）", "更新的第 2 次运行当时还没有产出"],
+        },
+      ]);
+    });
+
+    it("什么都还没写（排队中、没有运行）：照实写“没有可取的结果”和原因", () => {
+      store.set({ sessions: { [UP]: summary(UP) } });
+      mount(refOf({ sample: sampleOf({ phase: "queued", runCount: 0, result: { found: false, reason: "no_runs" } }) }));
+
+      expect(rows()).toEqual([{ label: "结果", main: "没有可取的结果", notes: ["这个会话没有任何运行"] }]);
+      expect(host.querySelector(".cref-phase")?.textContent).toBe("交接时：排队中");
+    });
+
+    it("展开的原文就是交出去的那一块，其中“进行中”的说明随原文一起显示（页面不另写、不改写）", () => {
+      const block =
+        `### Session ${UP}: Fix the parser\n\nIn progress: this session had not finished when it was sampled (phase "running").\n\n` +
+        `#### Last message so far (run 1 of 1, in progress when sampled)\n\`\`\`text\n${PARTIAL}\n\`\`\``;
+      store.set({ sessions: { [UP]: summary(UP, { phase: "running" }) } });
+      mount(refOf({ sample: sampleOf({ phase: "running", result: partialResult(), block: { start: LEAD.length, end: LEAD.length + block.length } }) }), `${LEAD}${block}\n\nPlease be strict.`);
+
+      act(() => toggle()!.click());
+      expect(host.querySelector(".preview pre code")?.textContent).toBe(block);
+    });
+
+    it("样式：这一行的状态方块是冻结的快照，handoff.css 关掉了通用状态方块在这几种阶段的动画（呼吸、向外扩散），形状与颜色不动", () => {
+      // vitest 会把 CSS 导入 stub 成空，所以直接读文件（只读）。
+      const css = readFileSync("src/web/styles/handoff.css", "utf8");
+
+      expect(css).toMatch(/\.cref-phase \.status-dot\[data-phase\],\s*\.cref-phase \.status-dot\[data-phase\]::after \{\s*animation: none;\s*\}/);
     });
   });
 

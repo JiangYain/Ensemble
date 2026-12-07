@@ -68,7 +68,7 @@ export const ToolRow = memo(function ToolRow({ item }: { item: ToolItem }): Reac
         <span className="tool-icon">
           {running ? (
             <>
-              <Spinner size={12} />
+              <Spinner size={16} />
               <span className="sr-only">{status}</span>
             </>
           ) : (
@@ -144,7 +144,7 @@ export const ReasoningRow = memo(function ReasoningRow({ item }: { item: Reasoni
   return (
     <div className="reasoning" data-open={open ? "" : undefined} data-streaming={item.streaming ? "" : undefined}>
       <button type="button" className="reasoning-head" disabled={!hasText} aria-expanded={hasText ? open : undefined} aria-description={note} onClick={() => setOpen((value) => !value)}>
-        <span className="tool-icon">{item.streaming ? <Spinner size={12} /> : <Icon name="sparkle" size={14} />}</span>
+        <span className="tool-icon">{item.streaming ? <Spinner size={16} /> : <Icon name="sparkle" size={14} />}</span>
         <span className="tool-verb" data-tip={note}>
           {item.streaming ? t("reasoning.live") : t("reasoning.done")}
         </span>

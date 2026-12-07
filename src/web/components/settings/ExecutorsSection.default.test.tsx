@@ -285,16 +285,6 @@ describe("设置 · 执行端：用户指定的默认模型", () => {
   });
 
   describe("中英文", () => {
-    it("分区顶上的说明句里说的形状与实现一致：点最右边的“方框”（单选不再是圆环），中英文成对", () => {
-      show(harness());
-      const intro = (): string => document.body.querySelector(".settings-intro")?.textContent ?? "";
-      expect(intro()).toContain("点已勾选模型最右边的方框，可指定默认模型。");
-      expect(intro()).not.toContain("圆环");
-      act(() => setLang("en"));
-      expect(intro()).toContain("Click the box at the right end of a ticked model to make it the default.");
-      expect(intro()).not.toContain("ring");
-    });
-
     it("英文：单选的名字、标签、说明句与恢复按钮都有对应文案", () => {
       setLang("en");
       show(harness({ userDefaultModel: "m-b" }));

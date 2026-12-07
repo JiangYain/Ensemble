@@ -1,3 +1,4 @@
+import { version as ensembleVersion } from "../../../package.json";
 import { clip, errorMessage, isoNow, tail } from "@shared/format";
 import type { ErrorInfo, HarnessInfo, MessageId, RunId } from "@shared/types";
 import { HarnessStartError, asRecord, classifyError, num, str, type Json } from "./common";
@@ -72,7 +73,7 @@ export class DshExecutor implements Executor {
   }
 
   private get clientVersion(): string {
-    return this.options.clientVersion ?? "0.1.0";
+    return this.options.clientVersion ?? ensembleVersion;
   }
 
   probe(): Promise<HarnessInfo> {

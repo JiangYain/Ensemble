@@ -124,6 +124,8 @@ describe("writeThirdPartyNotices", () => {
     put(join("vendor", "mosoo-agent-driver", "LICENSE.txt"), "Apache License fixture\nTERMS AND CONDITIONS\n");
     put(join("src", "web", "fonts", "LICENSE.txt"), "SIL OPEN FONT LICENSE fixture (Inter, JetBrains Mono)\n");
     put(join("src", "web", "public", "licenses", "CORMORANT-OFL.txt"), "SIL OPEN FONT LICENSE fixture (Cormorant)\n");
+    put(join("src", "web", "public", "licenses", "THINKING-ORBS-TS-MIT.txt"), "MIT fixture: original Solving engine\n");
+    put(join("src", "web", "public", "licenses", "THINKING-ORBS-SWIFT-MIT.txt"), "MIT fixture: SwiftUI reference\n");
     mkdirSync(join(root, "dist"), { recursive: true });
 
     const options = { root, serverFiles: ["node_modules/server-dep/index.js"], webFiles: [join(root, "node_modules", "web-dep", "index.js"), "\0virtual"] };
@@ -140,6 +142,8 @@ describe("writeThirdPartyNotices", () => {
     }
     expect(text).toContain("Copyright (c) Server");
     expect(text).toContain("Copyright (c) Web");
+    expect(text).toContain("MIT fixture: original Solving engine");
+    expect(text).toContain("MIT fixture: SwiftUI reference");
     expect(text).not.toMatch(/\r|\0/);
     expect(text.endsWith("\n") && !text.endsWith("\n\n")).toBe(true);
 

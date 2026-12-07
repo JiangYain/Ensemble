@@ -129,7 +129,7 @@ describe("设置 · 角色：连着没有角色功能的老服务", () => {
 
     it("“角色”这一项仍在导航里（窗口的结构不随服务版本跳动），小字写“不可用”，点进去是那句说明、没有“添加角色”", () => {
       act(() => openSettings("profiles"));
-      expect(tabs().map((tab) => tab.querySelector(".settings-tab-label")?.textContent)).toEqual(["执行端", "角色", "通用", "历史"]);
+      expect(tabs().map((tab) => tab.querySelector(".settings-tab-label")?.textContent)).toEqual(["执行端", "角色", "通用", "历史", "版本"]);
       expect(sub(1)).toBe("不可用");
       expect(tabs()[1]!.getAttribute("aria-selected")).toBe("true");
       expect(panel().textContent).toContain(LEGACY_ZH);
@@ -140,7 +140,7 @@ describe("设置 · 角色：连着没有角色功能的老服务", () => {
     it("换语言：小字与说明一起换", () => {
       act(() => openSettings("profiles"));
       act(() => setLang("en"));
-      expect(tabs().map((tab) => tab.querySelector(".settings-tab-label")?.textContent)).toEqual(["Harnesses", "Roles", "General", "History"]);
+      expect(tabs().map((tab) => tab.querySelector(".settings-tab-label")?.textContent)).toEqual(["Harnesses", "Roles", "General", "History", "Version"]);
       expect(sub(1)).toBe("Unavailable");
       expect(panel().textContent).toContain(LEGACY_EN);
     });

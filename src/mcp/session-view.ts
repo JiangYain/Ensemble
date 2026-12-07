@@ -33,6 +33,8 @@ export function compactSession(summary: SessionSummary): Record<string, unknown>
     progress: { done: summary.progress.done, ...(summary.progress.total !== undefined ? { total: summary.progress.total } : {}), steps: summary.progress.steps },
     runCount: summary.runCount,
     ...(summary.model?.resolved || summary.model?.requested ? { model: summary.model.resolved ?? summary.model.requested } : {}),
+    // 只在执行端实际回报以 Fast 运行时才有（紧跟在 model 后面）：请求过、默认值、回报标准档位或还没回报，都不写，也不写 `fast: false`。
+    ...(summary.fast === true ? { fast: true } : {}),
     ...(summary.lastError ? { error: summary.lastError.code } : {}),
     ...(summary.attention?.length
       ? { attention: summary.attention.map((item) => ({ kind: item.kind, since: item.since, ...(item.kind === "question" ? { questionId: item.questionId } : {}) })) }

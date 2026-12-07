@@ -1,5 +1,6 @@
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import { FLOAT_GAP, SCENE_WORLD, createLeaver, originOf, pointReference, trackFloating, watchOutsideScroll } from "../lib/floating";
 import { Icon, type IconName } from "./Icons";
 
 export interface MenuItem {
@@ -36,78 +37,46 @@ export interface MenuRow {
 export type MenuEntry = MenuItem | MenuHeading | MenuRow;
 
 // ───────────────────────── 定位 ─────────────────────────
+// 几何全部交给 lib/floating.ts（Floating UI）：按钮菜单与按钮右对齐、先下后上、间距 8；右键菜单的左上角贴着指针，放不下就整体翻到指针的左边 / 上边；
+// 四边都距可见视口与固定栏 16；放不下的高度由菜单自己内部滚动。
 
-/** 菜单距视口边缘至少留的空隙。 */
-export const MENU_MARGIN = 8;
-/** 按钮触发时，菜单与按钮之间的空隙。 */
-const BUTTON_GAP = 6;
-
-export interface MenuPlacement {
-  left: number;
-  top: number;
-  /** 菜单比视口还高时才有：限制高度，由菜单自己内部滚动。 */
-  maxHeight?: number;
-  /** 出场动画的原点：从触发点“长”出来。 */
-  origin: string;
-}
-
-interface Size {
-  width: number;
-  height: number;
-}
-
-/**
- * 在指针位置弹出：左上角贴着指针；右边或下边放不下就整体翻到指针的左边 / 上边；
- * 最后再夹进距视口边缘 `margin` 的范围里，永远不会超出视口。
- */
-export function placeMenuAtPoint(point: { x: number; y: number }, size: Size, viewport: Size, margin = MENU_MARGIN): MenuPlacement {
-  let left = point.x;
-  const flipX = left + size.width > viewport.width - margin;
-  if (flipX) left = point.x - size.width;
-  left = Math.max(margin, Math.min(left, viewport.width - margin - size.width));
-  const room = Math.max(0, viewport.height - margin * 2);
-  if (size.height > room) return { left, top: margin, maxHeight: room, origin: `top ${flipX ? "right" : "left"}` };
-  let top = point.y;
-  const flipY = top + size.height > viewport.height - margin;
-  if (flipY) top = point.y - size.height;
-  top = Math.max(margin, Math.min(top, viewport.height - margin - size.height));
-  return { left, top, origin: `${flipY ? "bottom" : "top"} ${flipX ? "right" : "left"}` };
-}
-
-/** 从按钮弹出：与按钮右对齐、放在按钮下方；下方放不下就翻到上方。 */
-export function placeMenuByButton(
-  rect: { left: number; right: number; top: number; bottom: number },
-  size: Size,
-  viewport: Size,
-  margin = MENU_MARGIN,
-): MenuPlacement {
-  const left = Math.max(margin, Math.min(rect.right - size.width, viewport.width - size.width - margin));
-  const room = Math.max(0, viewport.height - margin * 2);
-  if (size.height > room) return { left, top: margin, maxHeight: room, origin: "top right" };
-  const below = rect.bottom + BUTTON_GAP;
-  const flipped = below + size.height > viewport.height - margin;
-  const top = flipped ? Math.max(margin, rect.top - size.height - BUTTON_GAP) : below;
-  return { left, top, origin: `${flipped ? "bottom" : "top"} right` };
-}
+/** 键盘（ContextMenu 键、Shift+F10）打开时没有可靠的指针位置：菜单放在触发元素左上角往里各缩进这么多。画布节点与侧栏共用这一个数。 */
+export const MENU_KEYBOARD_INSET = 14;
 
 // ───────────────────────── 弹层 ─────────────────────────
 
+/**
+ * 菜单的锚点：
+ * - `button`：触发按钮；
+ * - `point`：右键或键盘 ContextMenu 的点。`context` 是点所在的行或节点：点按它在 `context` 里的相对位置跟着走，
+ *   也据此判断滚动裁剪与固定栏的遮挡、决定该监听哪些滚动祖先。
+ */
 export type MenuAnchor =
   | { kind: "button"; el: HTMLElement }
-  | { kind: "point"; x: number; y: number };
+  | { kind: "point"; x: number; y: number; context?: Element | undefined };
 
 export interface MenuPopupProps {
   entries: MenuEntry[];
   label: string;
   anchor: MenuAnchor;
-  /** 弹层要关闭了。`restoreFocus` 为 true 表示是用户在菜单里操作（选了一项或按了 Esc），宿主应把焦点还给触发它的元素。 */
+  popupRef?: RefObject<HTMLDivElement | null>;
+  /** 菜单挂在哪个节点下。缺省：触发元素在对话框（`.overlay`）里就挂进那个对话框——留在它的 inert 豁免与焦点管理范围内——否则挂在 body。 */
+  container?: HTMLElement | null;
+  /** 逐帧核对触发元素的位置（画布相机的缩放平移是 transform，没有滚动或尺寸事件）。缺省：触发元素在画布的变换层里就开。 */
+  followFrames?: boolean;
+  /** 弹层要关闭了。`restoreFocus` 为 true 时，宿主应同步把焦点还给触发元素。 */
   onClose: (restoreFocus: boolean) => void;
 }
 
 const ENABLED_ITEM = '[role="menuitem"]:not([aria-disabled="true"])';
 
 /** 同一时刻只有一个菜单：新的菜单打开时，先把已经打开的收起来（比如 ··· 菜单开着时在节点上点右键）。 */
-const openPopups = new Set<() => void>();
+const openPopups = new Set<(restoreIfFocused: boolean) => void>();
+
+/** 对话框接管前，先还回菜单占用的焦点，让对话框记住仍在页面里的触发处。 */
+export function dismissMenusForDialog(): void {
+  for (const close of [...openPopups]) close(true);
+}
 
 /** 键盘的“停靠点”：一行紧凑项算一个停靠点，其余每项各算一个。 */
 function stopsOf(menu: HTMLElement): HTMLElement[][] {
@@ -146,36 +115,58 @@ function toBlocks(entries: readonly MenuEntry[]): Block[] {
 }
 
 /**
- * 菜单弹层：门户渲染（不受画布缩放影响），支持键盘（↑↓ ←→ Home End Enter 空格 Esc），
- * 点击外部、滚动、滚轮、resize、失焦与 Tab 都会关闭。
+ * 菜单弹层：门户渲染（不受画布缩放影响），支持键盘（↑↓ ←→ Home End Enter 空格 Esc）。
+ * 关闭：点击外部、窗口失焦、Tab 立刻关；菜单之外发生滚动或滚轮（含画布平移）、触发元素被固定栏盖住或滚出裁剪区，先淡出再关；
+ * 菜单自己内部的滚动与滚轮不关。窗口缩放、菜单尺寸变化、画布缩放不关，菜单跟着重新定位（见 lib/floating.ts）。
  * “按钮触发”（`MenuButton`）与“指针位置触发”（画布上的右键菜单）共用这一份实现，只有定位的锚点不同。
  * 弹层只负责呈现与交互；关闭之后焦点交给谁，由宿主在 `onClose` 里决定。
  */
-export function MenuPopup({ entries, label, anchor, onClose }: MenuPopupProps): ReactNode {
-  const menuRef = useRef<HTMLDivElement>(null);
-  const [place, setPlace] = useState<MenuPlacement | undefined>(undefined);
+export function MenuPopup({ entries, label, anchor, popupRef, container, followFrames, onClose }: MenuPopupProps): ReactNode {
+  const internalRef = useRef<HTMLDivElement>(null);
+  const menuRef = popupRef ?? internalRef;
   const idBase = useId();
   // 事件监听只在挂载时绑定一次；回调和锚点放进 ref，宿主每次渲染换新对象也不会让监听重绑、更不会重新聚焦。
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const anchorRef = useRef(anchor);
   anchorRef.current = anchor;
+  const followRef = useRef(followFrames);
+  followRef.current = followFrames;
+  // 淡出再关：菜单外的滚动、触发元素被遮住都走这里。
+  const leaver = useMemo(() => createLeaver(() => menuRef.current, () => closeRef.current(false)), [menuRef]);
+  useEffect(() => () => leaver.cancel(), [leaver]);
 
+  // 定位异步完成，结果直接写进菜单的 style（left / top / maxHeight / transformOrigin）并打上 data-ready；
+  // 菜单在第一次定位落定之前是透明的。
   useLayoutEffect(() => {
     const menu = menuRef.current;
     if (!menu) return;
-    // 量布局尺寸，不量 getBoundingClientRect：入场动画的起点带着 scale(0.98)，包围盒比真实尺寸小 2%，
-    // 翻转和夹边都会因此偏出几个像素（菜单最终落定时越过指针或 8px 边距）。
-    const size = { width: menu.offsetWidth, height: menu.offsetHeight };
-    const viewport = { width: window.innerWidth, height: window.innerHeight };
     const at = anchorRef.current;
-    setPlace(at.kind === "point" ? placeMenuAtPoint(at, size, viewport) : placeMenuByButton(at.el.getBoundingClientRect(), size, viewport));
-  }, []);
+    const isPoint = at.kind === "point";
+    const trigger = at.kind === "button" ? at.el : at.context;
+    return trackFloating({
+      reference: at.kind === "button" ? at.el : pointReference(at.x, at.y, at.context),
+      floating: menu,
+      placement: isPoint ? "bottom-start" : "bottom-end",
+      gap: isPoint ? 0 : FLOAT_GAP,
+      flipCrossAxis: isPoint,
+      slide: isPoint,
+      animationFrame: followRef.current ?? (trigger?.closest(SCENE_WORLD) != null),
+      onPosition: ({ placement, hidden }) => {
+        menu.style.transformOrigin = originOf(placement);
+        menu.setAttribute("data-ready", "");
+        if (hidden) leaver.leave();
+      },
+    });
+  }, [menuRef, leaver]);
 
   useEffect(() => {
     menuRef.current?.querySelector<HTMLElement>(ENABLED_ITEM)?.focus();
-    const self = (): void => closeRef.current(false);
-    for (const other of [...openPopups]) other();
+    const self = (restoreIfFocused: boolean): void => {
+      const ownsFocus = menuRef.current?.contains(document.activeElement) ?? false;
+      closeRef.current(restoreIfFocused && ownsFocus);
+    };
+    for (const other of [...openPopups]) other(false);
     openPopups.add(self);
     return () => {
       openPopups.delete(self);
@@ -184,33 +175,23 @@ export function MenuPopup({ entries, label, anchor, onClose }: MenuPopupProps): 
 
   useEffect(() => {
     const dismiss = (): void => closeRef.current(false);
-    // scroll / wheel 的目标可能是 document 甚至 window，不一定是节点。
-    const inMenu = (target: EventTarget | null): boolean => target instanceof Node && (menuRef.current?.contains(target) ?? false);
     const onPointerDown = (event: PointerEvent): void => {
-      if (inMenu(event.target)) return;
+      if (event.target instanceof Node && (menuRef.current?.contains(event.target) ?? false)) return;
       const at = anchorRef.current;
       // 触发按钮自己的点击负责开合，这里不抢。
       if (at.kind === "button" && event.target instanceof Node && at.el.contains(event.target)) return;
       dismiss();
     };
-    const onOutside = (event: Event): void => {
-      if (inMenu(event.target)) return;
-      dismiss();
-    };
     document.addEventListener("pointerdown", onPointerDown, true);
-    window.addEventListener("resize", dismiss);
-    window.addEventListener("scroll", onOutside, true);
-    // 画布上的滚轮会平移、缩放，不产生 scroll 事件，菜单留在原地就和它指的东西对不上了。
-    window.addEventListener("wheel", onOutside, { capture: true, passive: true });
     window.addEventListener("blur", dismiss);
+    // 菜单之外的滚动淡出收起；画布上的滚轮会平移、缩放，不产生 scroll 事件，也算（菜单自己内部的滚动与滚轮不算）。
+    const stopWatching = watchOutsideScroll(() => menuRef.current, () => leaver.leave(), { wheel: true });
     return () => {
       document.removeEventListener("pointerdown", onPointerDown, true);
-      window.removeEventListener("resize", dismiss);
-      window.removeEventListener("scroll", onOutside, true);
-      window.removeEventListener("wheel", onOutside, true);
       window.removeEventListener("blur", dismiss);
+      stopWatching();
     };
-  }, []);
+  }, [menuRef, leaver]);
 
   const choose = (item: MenuItem): void => {
     if (item.disabled) return;
@@ -266,7 +247,8 @@ export function MenuPopup({ entries, label, anchor, onClose }: MenuPopupProps): 
         closeRef.current(true);
         break;
       case "Tab":
-        closeRef.current(false);
+        // 同步回到触发位置，浏览器从这里继续正向或反向 Tab。
+        closeRef.current(true);
         break;
     }
   };
@@ -320,14 +302,18 @@ export function MenuPopup({ entries, label, anchor, onClose }: MenuPopupProps): 
 
   const renderEntry = (entry: MenuItem | MenuRow): ReactNode => ("items" in entry ? renderRow(entry) : renderItem(entry));
 
+  // 触发元素在对话框里：菜单挂进那个对话框，留在 Modal 的 inert 豁免与焦点管理范围内；否则挂在 body。
+  const trigger = anchor.kind === "button" ? anchor.el : anchor.context;
+  const host = container ?? trigger?.closest<HTMLElement>(".overlay") ?? document.body;
+
+  // 位置与可见性（left / top / maxHeight / transformOrigin / data-ready / data-leaving）由 trackFloating 与 createLeaver 直接写在元素上，
+  // 这里不放 style 与这些 data 属性：React 重新渲染时不会把它们冲掉。
   return createPortal(
     <div
       ref={menuRef}
       className="menu"
       role="menu"
       aria-label={label}
-      data-ready={place ? "" : undefined}
-      style={{ left: place?.left ?? 0, top: place?.top ?? 0, maxHeight: place?.maxHeight, transformOrigin: place?.origin }}
       onKeyDown={onMenuKeyDown}
       onClick={(event) => event.stopPropagation()}
       // 菜单上再点右键不该叠出浏览器的原生菜单。
@@ -351,7 +337,7 @@ export function MenuPopup({ entries, label, anchor, onClose }: MenuPopupProps): 
         );
       })}
     </div>,
-    document.body,
+    host,
   );
 }
 

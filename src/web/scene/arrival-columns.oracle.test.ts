@@ -24,23 +24,26 @@ const boxOf = (rects: readonly Rect[]): Rect => {
   return { x, y, w: Math.max(...rects.map((r) => r.x + r.w)) - x, h: Math.max(...rects.map((r) => r.y + r.h)) - y };
 };
 
-describe.each(WINDOWS)("每个到达的根会话都落在规则说的那里：$name", ({ area }) => {
-  // 列间空白、行间空白：经典的树与宽格点是 32 / 24（列距 280 减卡宽 248、行距 136 减卡高 112），紧凑的格点排布是 24 / 16（232 减 208、128 减 112）。
-  const compact = area.w < 720;
-  const space = compact ? 24 : 32;
-  const gap = compact ? 16 : 24;
+const cases = [
+  ...WINDOWS.map((window) => ({ ...window, initial: 1 })),
+  { name: "窄区域 288×544，先载入紧凑格点", area: WINDOWS[4]!.area, initial: 7 },
+];
 
-  it("1 → 60 个：填空格、长一行、另起一列（持平时看形状），与按规则重新算出来的一致；另起时紧挨在最右一列的右边（隔一道列间空白）、顶与第一排对齐", () => {
-    const steps = arrive(roots(KEY, 60), optionsOf(area));
+describe.each(cases)("每个到达的根会话都落在规则说的那里：$name", ({ area, initial }) => {
+  it("追加到 60 个时，填空格、长一行、开一列的每个落点都符合几何规则", () => {
+    const steps = arrive(roots(KEY, 60), optionsOf(area), undefined, initial);
     const card = agentsOf(steps[0]!)[0]!;
-    const pitch = { x: card.w + space, y: card.h + gap };
+    const compact = area.w < 720;
+    // 紧凑树与紧凑格点都留 24 的列间距，树的行间距是 24，紧凑格点的是 16。
+    if (compact) expect(steps[0]!.grid === true, "紧凑树与紧凑格点各自从真实规划起步").toBe(initial === 7);
+    const pitch = { x: card.w + (compact ? 24 : 32), y: card.h + (compact && steps[0]!.grid ? 16 : 24) };
     const shown = (box: Rect): number => Math.min(1, area.w / box.w, area.h / box.h);
     /** 宽高比离取景区域的宽高比有多远：对数比的绝对值，越小越像。 */
     const unlikeness = (box: Rect): number => Math.abs(Math.log(box.w / box.h / (area.w / area.h)));
     const tally = { fill: 0, row: 0, column: 0, tie: 0, tieRow: 0, tieColumn: 0 };
-    for (let k = 2; k <= 60; k++) {
-      const before = steps[k - 2]!;
-      const placed = spot(steps[k - 1]!, agent(`r${k}`));
+    for (let k = initial + 1; k <= 60; k++) {
+      const before = steps[k - initial - 1]!;
+      const placed = spot(steps[k - initial]!, agent(`r${k}`));
       const cards = agentsOf(before);
       const xs = [...new Set(cards.map((c) => c.x))].sort((a, b) => a - b);
       const top = Math.min(...cards.map((c) => c.y));

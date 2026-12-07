@@ -88,7 +88,8 @@ describe("带 profile：按角色解析", () => {
         model: "m-big",
         effort: "high",
         access: "read_only",
-        profile: { name: "verify", sources: { harness: "profile", model: "profile", effort: "profile", access: "profile" } },
+        // Codex 的 fast 角色没写：跟随该执行端的 Fast 策略，回执里记 default（非 Codex 没有这一项，见下一条）。
+        profile: { name: "verify", sources: { harness: "profile", model: "profile", effort: "profile", access: "profile", fast: "default" } },
       });
     }
   });
@@ -111,7 +112,7 @@ describe("带 profile：按角色解析", () => {
     expect(result).toMatchObject({ harness: "codex", model: "m-big", effort: "low", access: "full" });
     expect(result.profile).toEqual({
       name: "verify",
-      sources: { harness: "profile", model: "profile", effort: "explicit", access: "explicit" },
+      sources: { harness: "profile", model: "profile", effort: "explicit", access: "explicit", fast: "default" },
       skipped: [
         { field: "effort", value: "high", why: "overridden" },
         { field: "access", value: "read_only", why: "overridden" },

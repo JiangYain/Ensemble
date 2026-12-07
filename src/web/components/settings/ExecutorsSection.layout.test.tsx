@@ -5,6 +5,7 @@ import { TEST_CAPABILITIES } from "@shared/testing";
 import type { HarnessId, HarnessInfo, ModelInfo } from "@shared/types";
 import { api } from "../../lib/api";
 import { setLang, store } from "../../lib/app";
+import { saveHarnessOrder } from "../../lib/harness-order";
 import { SettingsWindow } from "./SettingsWindow";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -58,12 +59,93 @@ describe("设置 · 执行端：卡片列表（折叠、键盘、多种状态）
     store.set({ harnesses: infos, settings: { open: true, section: "executors" }, toasts: [] });
     act(() => root.render(<SettingsWindow />));
   };
-  /** 卡片按 store 里 harnesses 的顺序渲染，所以按下标取。 */
   const ORDER = ["cursor", "codex", "pi", "claude", "opencode", "fixture"];
   const cards = (): HTMLElement[] => [...document.body.querySelectorAll<HTMLElement>(".hcard")];
-  const card = (id: string): HTMLElement => cards()[ORDER.indexOf(id)]!;
+  const card = (id: string): HTMLElement => cards().find((row) => row.dataset.harnessId === id)!;
   const toggleOf = (id: string): HTMLElement => card(id).querySelector<HTMLElement>(".hcard-toggle")!;
   const isOpen = (id: string): boolean => card(id).hasAttribute("data-open");
+
+  it("重新探测后沿用保存的顺序，并保留已展开的同一张卡片", () => {
+    const names = () => cards().map((row) => row.querySelector(".hcard-name")?.textContent);
+    saveHarnessOrder(["pi", "codex", "cursor"]);
+    try {
+      show([harness("cursor"), harness("codex"), harness("pi")]);
+      expect(names()).toEqual(["Pi", "Codex", "Cursor"]);
+      const codex = cards()[1]!;
+      const toggle = codex.querySelector<HTMLButtonElement>("button.hcard-toggle")!;
+      act(() => toggle.click());
+      act(() => store.set({ harnesses: [harness("codex"), harness("agy"), harness("pi"), harness("cursor")] }));
+      expect(names()).toEqual(["Pi", "Codex", "Cursor", "Antigravity CLI"]);
+      expect(cards()[1]).toBe(codex);
+      expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    } finally {
+      localStorage.removeItem("ensemble.settings.harnessOrder.v1");
+    }
+  });
+
+  it("用把手的方向键和点按菜单移动，展开项和焦点跟随同一执行端", () => {
+    try {
+      show([harness("cursor"), harness("codex"), harness("pi")]);
+      const grip = card("cursor").querySelector<HTMLButtonElement>(".hcard-grip")!;
+      act(() => {
+        grip.focus();
+        grip.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+      });
+      expect(cards().map((row) => row.dataset.harnessId)).toEqual(["codex", "cursor", "pi"]);
+      expect(isOpen("cursor")).toBe(true);
+      expect(document.activeElement).toBe(grip);
+      act(() => grip.click());
+      const up = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((item) => item.textContent?.includes("上移"));
+      expect(up).toBeDefined();
+      act(() => up!.click());
+      expect(cards().map((row) => row.dataset.harnessId)).toEqual(["cursor", "codex", "pi"]);
+      expect(isOpen("cursor")).toBe(true);
+    } finally {
+      localStorage.removeItem("ensemble.settings.harnessOrder.v1");
+    }
+  });
+
+  it("拖过不同高度的卡片后松手才保存，Esc 取消第二次拖动", async () => {
+    try {
+      show([harness("cursor"), harness("codex"), harness("pi")]);
+      const list = host.ownerDocument.querySelector<HTMLElement>(".hlist")!;
+      const panel = list.closest<HTMLElement>(".settings-body")!;
+      vi.spyOn(panel, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 420, 340));
+      vi.spyOn(list, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 420, 280));
+      for (const row of cards()) {
+        const height = row.dataset.harnessId === "cursor" ? 140 : 70;
+        const top = () => cards().slice(0, cards().indexOf(row)).reduce((sum, sibling) => sum + (sibling.dataset.harnessId === "cursor" ? 140 : 70), 0);
+        vi.spyOn(row, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, top(), 420, height));
+        Object.defineProperties(row, { offsetTop: { get: top }, offsetHeight: { get: () => height } });
+      }
+      const grip = card("pi").querySelector<HTMLButtonElement>(".hcard-grip")!;
+      const pointer = (type: string, y: number) => grip.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, cancelable: true, pointerId: 1, isPrimary: true, pointerType: "mouse",
+        button: 0, buttons: type === "pointerup" ? 0 : 1, clientX: 12, clientY: y,
+      }));
+      const drag = async (from: number, to: number) => {
+        act(() => { grip.focus(); pointer("pointerdown", from); pointer("pointermove", to); });
+        await act(async () => { await new Promise<void>((resolve) => requestAnimationFrame(() => resolve())); });
+      };
+      const sequence = () => cards().map((row) => row.dataset.harnessId);
+      await drag(245, 15);
+      expect(localStorage.getItem("ensemble.settings.harnessOrder.v1")).toBeNull();
+      act(() => {
+        pointer("pointerup", 15);
+        grip.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+      });
+      expect(sequence()).toEqual(["pi", "cursor", "codex"]);
+      expect(document.querySelector('[role="menu"]')).toBeNull();
+      await drag(35, 225);
+      act(() => { grip.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+      expect(sequence()).toEqual(["pi", "cursor", "codex"]);
+      expect(list.hasAttribute("data-sorting")).toBe(false);
+      expect(store.get().settings.open).toBe(true);
+    } finally {
+      localStorage.removeItem("ensemble.settings.harnessOrder.v1");
+    }
+  });
+
   const rowCount = (): number => document.body.querySelectorAll(".mrow").length;
   const key = (name: string, init: KeyboardEventInit = {}): KeyboardEvent => {
     const event = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...init });
@@ -179,12 +261,12 @@ describe("设置 · 执行端：卡片列表（折叠、键盘、多种状态）
       expect(cards()).toHaveLength(6);
     });
 
-    it("英文界面：状态、已开放摘要与说明都是英文，布局类名不变", () => {
+    it("英文界面显示英文状态和已开放模型摘要", () => {
       setLang("en");
       show(SIX());
       expect(card("codex").querySelector(".hcard-sub")?.textContent).toContain("64 / 64 models open");
       expect(card("pi").querySelector(".chip")?.textContent).toContain("Needs setup");
-      expect(document.body.querySelector(".settings-intro")).not.toBeNull();
+      expect(document.body.querySelector(".settings-intro")).toBeNull();
     });
   });
 

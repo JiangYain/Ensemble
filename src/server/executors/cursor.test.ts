@@ -113,7 +113,7 @@ describe("executor registry", () => {
 
   it("includes the real Cursor adapter by default", () => {
     const executors = createExecutors({ env: {}, paths, log: silentLogger });
-    expect(executors.map((e) => e.id).sort()).toEqual(["claude", "codex", "cursor", "dsh", "opencode", "pi"]);
+    expect(executors.map((e) => e.id).sort()).toEqual(["agy", "claude", "codex", "cursor", "dsh", "opencode", "pi"]);
     expect(executors.find((e) => e.id === "cursor")).toBeInstanceOf(CursorExecutor);
   });
 

@@ -190,7 +190,7 @@ const PlanRow = memo(function PlanRow({ item, enter }: { item: PlanItem; enter?:
       <ol className="plan-list">
         {item.entries.map((entry, index) => (
           <li key={entry.id ?? index} data-status={entry.status}>
-            <span className="plan-mark">{entry.status === "completed" ? <Icon name="check" size={10} strokeWidth={3} /> : entry.status === "in_progress" ? <Spinner size={10} /> : null}</span>
+            <span className="plan-mark">{entry.status === "completed" ? <Icon name="check" size={10} strokeWidth={3} /> : entry.status === "in_progress" ? <Spinner size={16} /> : null}</span>
             <span>{entry.text}</span>
           </li>
         ))}
@@ -206,9 +206,24 @@ export function codeHeadline(code: string, t: ReturnType<typeof useT>): string |
   return text === key ? undefined : text;
 }
 
+/** 上下文压缩（各执行端的 info 提示）：与步骤摘要同级的一行安静记录，不画图标、英文原话副行与时间戳。 */
+const COMPACTION_CODES = new Set([
+  "codex.compacted",
+  "cursor.summary",
+  "pi.compaction",
+  "opencode.compaction",
+]);
+
 const DiagnosticRow = memo(function DiagnosticRow({ item, enter }: { item: DiagnosticItem; enter?: boolean }): ReactNode {
   const t = useT();
   const headline = codeHeadline(item.code, t);
+  if (item.level === "info" && COMPACTION_CODES.has(item.code)) {
+    return (
+      <div className="diag diag--compact" data-enter={enter ? "" : undefined} data-tip={timeOfDay(item.at)}>
+        {headline ?? item.message}
+      </div>
+    );
+  }
   return (
     <div className="diag" data-level={item.level} data-enter={enter ? "" : undefined}>
       <Icon name={item.level === "info" ? "info" : "alert"} size={14} />
@@ -259,7 +274,7 @@ function LiveLine({ summary }: { summary: SessionSummary }): ReactNode {
   const waiting = summary.phase === "queued" || asking;
   return (
     <div className="live-line" role="status" data-waiting={waiting ? "" : undefined} data-enter="">
-      {waiting ? <Icon name="clock" size={13} /> : <Spinner size={12} />}
+      {waiting ? <Icon name="clock" size={13} /> : <Spinner size={16} />}
       {/* 状态种类变了才重新淡入；同一类里换工具只改文字，不闪。 */}
       <span className="live-text" key={asking ? "asking" : activity.kind}>
         {asking ? t("question.waiting") : tool ? toolVerb(tool.category, t) : t(`activity.${activity.kind}`)}
@@ -282,6 +297,12 @@ const NEAR_BOTTOM = 48;
 
 /** 定位后目标消息离滚动区顶边留出的距离，让它不贴着边。取 .timeline-inner 的上内边距，这样第一条消息恰好落在 scrollTop 0。 */
 const REVEAL_TOP_GAP = 18;
+
+/**
+ * 时间线容器的可视高度不到这个值，悬浮在底部居中的“回到最新”就放不下了：它高 32px、离底 16px，上面至少还得留 48px 才不至于压住整个可读区域；
+ * 更矮的时候（极矮窗口里页头、标签栏与输入框占满高度）改成工具条那一行里的内联按钮，不脱离时间线、不会被外层 .focus-main 裁掉。
+ */
+const FLOAT_MIN_HEIGHT = 96;
 
 /** 与 timeline.css 里 msg-flash 的时长一致（略长一点，保证动画放完再摘标记）。 */
 const FLASH_MS = 2500;
@@ -315,8 +336,21 @@ export function Timeline({ state, rev, summary }: { state: SessionState; rev: nu
   }, [rows]);
   const [limit, setLimit] = useState(ROW_STEP);
   const [expandAll, setExpandAll] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  // 容器够高才让“回到最新”悬浮在底部；太矮就收进工具条那一行。绘制之前就量（不让悬浮的那一帧被看见），之后随尺寸变化。
+  // 两种摆法都不改变时间线自己的高度（悬浮的是绝对定位，内联的占的是本来就有的工具条），所以不会来回抖。
+  const [compact, setCompact] = useState(false);
+  useLayoutEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const measure = (): void => setCompact(el.clientHeight < FLOAT_MIN_HEIGHT);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   const [away, setAway] = useState<Away>("none");
   // 是否贴底（正在跟随最新）：交给工作组决定窗口起点——贴底时起点随尾部前移，离开底部向上翻阅时冻结。
   // 与 stick 同步（离开 / 回到底部都会改 away）；stick 是 ref，不能直接作为渲染的依据。
@@ -470,8 +504,18 @@ export function Timeline({ state, rev, summary }: { state: SessionState; rev: nu
     setAway("none");
   };
 
+  // 离开底部之后的“回到最新 / 有新内容”：容器够高时悬浮在底部居中；极矮（放不下悬浮层）时，成为工具条那一行里的内联按钮——
+  // 工具条是固定的一行、与滚动区分开，永远在时间线可视区的顶部，不会随正文滚走，也不会被外层裁掉。
+  const jump =
+    away !== "none" ? (
+      <button type="button" className="jump" data-new={away === "new" ? "" : undefined} data-inline={compact ? "" : undefined} aria-label={away === "new" ? undefined : t("timeline.latest")} data-tip={away === "new" ? undefined : t("timeline.latest")} onClick={jumpToLatest}>
+        <Icon name="arrowDown" size={14} strokeWidth={2} />
+        {away === "new" ? t("timeline.jump") : null}
+      </button>
+    ) : null;
+
   return (
-    <div className="timeline" data-scrolled={scrolled ? "" : undefined}>
+    <div className="timeline" ref={rootRef} data-scrolled={scrolled ? "" : undefined} data-compact={compact ? "" : undefined}>
       <div className="timeline-tools">
         {rows.length > 0 ? <span className="timeline-count num">{t("timeline.count", { n: rows.length })}</span> : null}
         {hasWork ? (
@@ -479,6 +523,7 @@ export function Timeline({ state, rev, summary }: { state: SessionState; rev: nu
             {expandAll ? t("timeline.collapseAll") : t("timeline.expandAll")}
           </button>
         ) : null}
+        {compact ? jump : null}
       </div>
       <div className="timeline-scroll" ref={scrollRef} onScroll={onScroll} onWheel={onWheel} data-scroll>
         <div className="timeline-inner">
@@ -509,12 +554,7 @@ export function Timeline({ state, rev, summary }: { state: SessionState; rev: nu
           {rows.length === 0 && !showLive ? <div className="timeline-empty">{t("timeline.empty")}</div> : null}
         </div>
       </div>
-      {away !== "none" ? (
-        <button type="button" className="jump" data-new={away === "new" ? "" : undefined} aria-label={away === "new" ? undefined : t("timeline.latest")} data-tip={away === "new" ? undefined : t("timeline.latest")} onClick={jumpToLatest}>
-          <Icon name="arrowDown" size={14} strokeWidth={2} />
-          {away === "new" ? t("timeline.jump") : null}
-        </button>
-      ) : null}
+      {compact ? null : jump}
     </div>
   );
 }

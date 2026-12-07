@@ -26,7 +26,7 @@ export interface RetentionSweep {
 }
 
 /**
- * 留存策略的执行者：定期（以及启动后、修改设置后立刻）按设置里的 keepDays / keepCount 把旧的、已结束的会话树归档。
+ * 留存策略的执行者：定期（以及启动后、修改设置后立刻）按设置里的 keepDays / keepCount 把旧的可归档会话树（已结束或待命，且无未确认消息）归档。
  * 只归档，永远不删除，也不改变任何会话的状态与记录；规则全在 shared/archive.ts 的 planRetention / planArchive 里，
  * 这里只负责“什么时候算、分批做、不阻塞服务”。
  *

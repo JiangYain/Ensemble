@@ -2,7 +2,8 @@ import type { SessionSummary } from "@shared/types";
 import { boundsOf } from "./layout-geometry";
 import { buildModel, hiddenAgentIds } from "./layout-model";
 import { assemble, type SceneContext } from "./layout-scene-assemble";
-import { arrangeScene } from "./layout-scene-select";
+import { arrangeScene, planningZoom } from "./layout-scene-select";
+import { refineReset } from "./layout-reset";
 import { layoutDims, SceneTree } from "./layout-tree";
 import type { LayoutOptions, SceneLayout } from "./layout-types";
 
@@ -25,7 +26,7 @@ export type { LayoutEdge, LayoutFolder, LayoutOptions, SceneLayout } from "./lay
  * 给了 `grid` 与 `area`（Overview 的空间视图）时改走规划式排布（见 `LayoutOptions.grid`）：同一个来源仍然先排成上面的树，
  * 整体放不下缩放上限 `zoom`、或放得下却是一条细长的竖串（或横屏里单个来源下叠着 3 个以上没有子会话的根会话，见 layout-stacked）时，
  * 试着把全部来源排成同一张格子里的规则网格（layout-plan），摆出来核对过才采用，对不上就仍是经典的树（见 layout-scene-select 的 `planScene`）。
- * 默认的排布与“重置节点布局”之后的排布共用这一条路径，只差引擎传来的 `zoom`。
+ * 点击“重置节点布局”时，还会在能保持缩放的摆法中比较连线的可读性。
  *
  * 一次排布分四步，各步在自己的模块里：
  *   1. 尺寸（layout-tree 的 `layoutDims`）与模型（layout-model 的 `buildModel`）：谁挂在谁下面、哪些来源、先后如何；
@@ -40,16 +41,20 @@ export function layoutScene(sessions: readonly SessionSummary[], options: Layout
 
   const base = assemble(scene);
   const { chosen, usedGrid, fitAll } = arrangeScene(scene, base);
+  const refined = options.rearrange && options.grid && options.area &&
+    refineReset(chosen, options.area, planningZoom(options.zoom), dims.compact, scene.tree.kidsOf);
+  const bounds = boundsOf(chosen.nodes);
+  const needsFit = refined && options.area ? bounds.w > options.area.w || bounds.h > options.area.h : fitAll;
 
   const hidden = hiddenAgentIds(sessions, options.visible);
   return {
     nodes: chosen.nodes,
     edges: chosen.edges,
-    bounds: boundsOf(chosen.nodes),
+    bounds,
     origins: model.origins,
     folders: chosen.folders,
     ...(hidden?.size ? { hidden } : {}),
     ...(usedGrid ? { grid: true } : {}),
-    ...(fitAll ? { fitAll: true } : {}),
+    ...(needsFit ? { fitAll: true } : {}),
   };
 }

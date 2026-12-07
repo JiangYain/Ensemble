@@ -87,6 +87,8 @@ describe("Overview · 聚焦页返回后的缩放读数", () => {
   const reading = (): string | null | undefined => host.querySelector(".canvas-scale .scale-value")?.textContent;
   /** “适应”按钮是比例尺里唯一带 `data-active` 的：相机归用户时亮起。 */
   const fitLit = (): boolean => host.querySelector(".canvas-scale [data-active]") !== null;
+  /** 亮着的按钮名：只会是“适应”；常驻的“重置节点布局”是一次动作，没有“开着”的状态，不带 `data-active`。 */
+  const litLabels = (): (string | null)[] => [...host.querySelectorAll(".canvas-scale [data-active]")].map((el) => el.getAttribute("aria-label"));
   const percent = (engine: SceneEngine): string => `${Math.round(engine.getCamera().k * 100)}%`;
 
   it("相机在起点（100%、自动取景）：第一次挂载与回来之后读数都是 100%、不亮，也没有被多告知一次", () => {
@@ -127,6 +129,7 @@ describe("Overview · 聚焦页返回后的缩放读数", () => {
     expect(engine.isUserMoved()).toBe(true);
     expect(reading()).toBe("120%");
     expect(fitLit()).toBe(true);
+    expect(litLabels(), "亮着的只有“适应”；常驻的“重置节点布局”不亮").toEqual(["适应画布（0）"]);
 
     // 用户动过的相机回来之后既不取景也不换空间：只有挂载时那一次通知能告诉新宿主。
     leaveAndReturn();
@@ -134,6 +137,7 @@ describe("Overview · 聚焦页返回后的缩放读数", () => {
     expect(engine.getCamera().k).toBe(1.2);
     expect(reading(), "回来之后读数不能停在 100%").toBe("120%");
     expect(fitLit(), "相机归用户的标记也要传过去").toBe(true);
+    expect(litLabels(), "回来之后仍只有“适应”亮着").toEqual(["适应画布（0）"]);
   });
 
   it("列表与画布互相切换（概览不卸载、画布卸载再挂载）：读数与高亮不变", () => {

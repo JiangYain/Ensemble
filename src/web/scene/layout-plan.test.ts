@@ -104,13 +104,12 @@ describe("planLattice · 规划", () => {
     expect([...lattice.positions("y").keys()].sort()).toEqual(["c", "oy"]);
   });
 
-  it("每个节点只摆一次、位置都是整数像素；深一些的树里，子会话总在父会话的右边（来源卡在上面时除外：它的会话在它下面）", () => {
+  it("每个节点只摆一次、位置都是整数像素，从来源卡开始的每条父子关系都向右", () => {
     const tree = { o: ["a", "b", "c"], a: ["a1", "a2"], a1: ["a1x"], b: ["b1"] };
     const placed = plan(tree)!.positions("o");
     expect(placed.size).toBe(8);
     for (const at of placed.values()) expect(Number.isInteger(at.x) && Number.isInteger(at.y)).toBe(true);
     for (const [parent, kids] of Object.entries(tree)) {
-      if (parent === "o") continue;
       for (const kid of kids) expect(placed.get(kid)!.x).toBeGreaterThan(placed.get(parent)!.x);
     }
   });

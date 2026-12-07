@@ -14,16 +14,17 @@ import { parseScope, sameScope, serializeScope, type WorkspaceScope } from "./wo
 
 export type Route =
   | { kind: "overview"; scope?: WorkspaceScope }
-  | { kind: "session"; id: SessionId }
-  /** “已归档”视图：不属于任何工作空间（不是 WorkspaceScope），只是一张平铺的历史列表。 */
-  | { kind: "archived" };
+  | { kind: "session"; id: SessionId };
 
 export type ViewMode = "canvas" | "list";
+
+type Dialog = "confirm" | "settings" | "switcher";
 
 export interface Toast {
   id: number;
   tone: "info" | "success" | "warn" | "error";
   text: string;
+  dialog?: Dialog;
   /** 提示里的一个小动作（例如归档之后的“撤销”）：渲染成键盘可达的按钮，点了就执行并收起这条提示。 */
   action?: { label: string; run: () => void };
 }
@@ -38,6 +39,24 @@ export interface DetailState {
 }
 
 export type Connection = "connecting" | "live" | "reconnecting" | "offline";
+
+/** 一个执行端的整份模型设置（见 lib/model-settings）：开放的模型、按模型的档位、用户指定的默认模型，以及 Fast 的默认策略（off＝没有记录）。 */
+export type ModelSelection = Required<SetAllowedModelsRequest>;
+
+/** 用户改过的那几项：没出现的字段就是没改过（与 `undefined` 不同，`null` 是有意义的取值）。 */
+export type ModelPatch = Partial<ModelSelection>;
+
+/**
+ * 一个执行端里还没被服务端确认的模型设置编辑（lib/model-settings 的保存队列）。只记用户改过的字段，不是一份整体快照：
+ * 请求体按补丁里有的字段写——只改模型就不带 Fast，只改 Fast 就是单独的 `{ fastMode }`——而不是拿快照与服务端的值做比较去猜改了什么，
+ * 所以别的页面刚设的值不会被一份过时的快照盖回去。界面读的是“服务端那份 + sent + queued”。
+ */
+export interface PendingModelSettings {
+  /** 已经发出、在等回执的那一批。回执到了（成功的取值在回执给的执行端信息里，失败的回到服务端那份）就丢掉。 */
+  sent?: ModelPatch;
+  /** 发出之后又改的，合并成最新的一批，等这次请求结束后再发。 */
+  queued?: ModelPatch;
+}
 
 export interface ConfirmRequest {
   title: string;
@@ -55,7 +74,7 @@ export interface AppState {
   /** 未归档的会话。画布、侧栏、列表、快切器与批量动作读的都是它；已归档的不在这里（见 archived）。 */
   sessions: Record<SessionId, SessionSummary>;
   /**
-   * 已归档的会话摘要，按需加载（进“已归档”视图、聚焦页打开已归档会话时读，之后靠 SSE 保持新鲜）。与 sessions 分开存：
+   * 已归档的会话摘要，按需加载（设置“历史”里的已归档列表第一次画出来、聚焦页打开已归档会话时读，之后靠 SSE 保持新鲜）。与 sessions 分开存：
    * 一个会话同一时刻只在其中一张表里，所以现有的所有界面不必认识归档。`archivedLoaded` 为 false 时这里不是全集（见 lib/archiveState）。
    */
   archived: Record<SessionId, SessionSummary>;
@@ -73,8 +92,8 @@ export interface AppState {
   harnesses: HarnessInfo[];
   /** 用户定义的委派角色（设置窗口的“角色”分区），服务端落盘的那一份。老服务没有这份数据：保持空表。 */
   profiles: ProfilesView;
-  /** 已改动、尚未被服务端确认的模型与档位选择（整份快照）；每个执行端一条，关掉设置窗口也还在。 */
-  pendingModelSettings: Partial<Record<HarnessId, Required<SetAllowedModelsRequest>>>;
+  /** 已改动、尚未被服务端确认的模型、档位、默认模型与 Fast 策略（只记改过的字段，见 PendingModelSettings）；每个执行端一条，关掉设置窗口也还在。 */
+  pendingModelSettings: Partial<Record<HarnessId, PendingModelSettings>>;
   capacity: { occupied: number; max: number; waiting: number };
   /**
    * 并发上限这项设置的来源与用户存的值（上限本身是 capacity.max，两者由服务端成对更新）。
@@ -115,6 +134,12 @@ export interface AppState {
   recentOrigins: readonly string[];
 }
 
+/**
+ * 旧链接 `#/archived`：已归档的会话曾经是主区域的一个视图，现在是设置窗口“历史”分区里的列表，路由里没有它了。
+ * parseRoute 把它读成概览；它要落到哪里（概览，并打开设置的“历史”）由 adoptLegacyHash 做。
+ */
+const LEGACY_ARCHIVED_HASH = /^#\/archived(?:[/?#]|$)/;
+
 export function parseRoute(hash: string): Route {
   const session = /^#\/s\/([^/?#]+)/.exec(hash);
   if (session?.[1]) return { kind: "session", id: decodeURIComponent(session[1]) };
@@ -122,13 +147,11 @@ export function parseRoute(hash: string): Route {
   if (origin?.[1]) return { kind: "overview", scope: { kind: "origin", key: decodeURIComponent(origin[1]) } };
   if (/^#\/active(?:[/?#]|$)/.test(hash)) return { kind: "overview", scope: { kind: "active" } };
   if (/^#\/all(?:[/?#]|$)/.test(hash)) return { kind: "overview", scope: { kind: "all" } };
-  if (/^#\/archived(?:[/?#]|$)/.test(hash)) return { kind: "archived" };
   return { kind: "overview" };
 }
 
 export function routeHash(route: Route): string {
   if (route.kind === "session") return `#/s/${encodeURIComponent(route.id)}`;
-  if (route.kind === "archived") return "#/archived";
   if (!route.scope) return "#/";
   if (route.scope.kind === "active") return "#/active";
   if (route.scope.kind === "all") return "#/all";
@@ -221,10 +244,19 @@ export const viewMemory: { lastFocusId: SessionId | undefined } = { lastFocusId:
 
 let toastSeq = 0;
 
+export function activeDialog(state: AppState): Dialog | undefined {
+  if (state.confirm) return "confirm";
+  if (state.settings.open) return "settings";
+  return state.switcherOpen ? "switcher" : undefined;
+}
+
 /** `action` 是提示里可选的一个小动作（见 Toast.action）；带动作的提示要留得久一些，键盘用户才来得及 Tab 过去（调用方自己给 ttl）。 */
 export function toast(tone: Toast["tone"], text: string, ttl = 4200, action?: Toast["action"]): void {
   const id = ++toastSeq;
-  store.set((s) => ({ toasts: [...s.toasts.slice(-3), { id, tone, text, ...(action ? { action } : {}) }] }));
+  store.set((s) => {
+    const dialog = activeDialog(s);
+    return { toasts: [...s.toasts.slice(-3), { id, tone, text, ...(dialog ? { dialog } : {}), ...(action ? { action } : {}) }] };
+  });
   if (ttl > 0) setTimeout(() => dismissToast(id), ttl);
 }
 
@@ -287,6 +319,15 @@ export function selectWorkspace(scope: WorkspaceScope): void {
 
 let detailAbort: AbortController | undefined;
 
+/** 等路由落定到概览之后再打开的设置分区（见 openArchived）；路由去了别处就作废。 */
+let settingsAfterRoute: SettingsSectionId | undefined;
+
+function openPendingSettings(route: Route): void {
+  const section = settingsAfterRoute;
+  settingsAfterRoute = undefined;
+  if (section && route.kind === "overview") openSettings(section);
+}
+
 function sameRoute(a: Route, b: Route): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind === "session" && b.kind === "session") return a.id === b.id;
@@ -294,10 +335,25 @@ function sameRoute(a: Route, b: Route): boolean {
   return true;
 }
 
+/**
+ * 地址栏是旧链接 `#/archived` 时：把地址原地换成 `#/`（replaceState，不留一条指向已经不存在的视图的历史记录），
+ * 并打开设置的“历史”分区——已归档的会话现在在那里。换完之后的 `#/` 就是普通的概览，由调用方照常解析。
+ * 页面刚打开时快照还没到：设置里的“历史”分区自己会等（见 HistorySection），不会在这时把它说成“服务不支持归档”。
+ */
+function adoptLegacyHash(): void {
+  if (!LEGACY_ARCHIVED_HASH.test(location.hash)) return;
+  history.replaceState(history.state, "", routeHash({ kind: "overview" }));
+  openSettings("history");
+}
+
 function syncRoute(): void {
+  adoptLegacyHash();
   const route = parseRoute(location.hash);
   const current = store.get().route;
-  if (sameRoute(route, current)) return;
+  if (sameRoute(route, current)) {
+    openPendingSettings(route);
+    return;
+  }
   const scopePatch = route.kind === "overview" && route.scope ? rememberWorkspace(route.scope) : {};
   const apply = (): void => {
     store.set({
@@ -310,13 +366,17 @@ function syncRoute(): void {
     // 本地服务几毫秒就能返回，读在前写在后，结果会因为 id 对不上被丢掉，页面就永远停在骨架屏。
     if (route.kind === "session") void loadDetail(route.id);
     else detailAbort?.abort();
+    // 要在新页面落定之后才打开设置窗口：先开的话，窗口会先盖在还没离开的聚焦页上，再随页面一起被换掉。
+    openPendingSettings(route);
   };
-  // 概览与聚焦页之间做共享元素过渡；工作空间之间、以及概览与“已归档”视图之间没有共享元素，直接瞬切，不闪整页。
+  // 概览与聚焦页之间做共享元素过渡；工作空间之间没有共享元素，直接瞬切，不闪整页。
   if (route.kind !== current.kind && (route.kind === "session" || current.kind === "session")) withTransition(apply);
   else apply();
 }
 
 export function startRouting(): () => void {
+  // 页面是用旧链接 `#/archived` 打开的：store 创建时已把它读成概览，这里补上“打开设置的‘历史’”。
+  adoptLegacyHash();
   const onHash = (): void => syncRoute();
   window.addEventListener("hashchange", onHash);
   const route = store.get().route;
@@ -481,6 +541,18 @@ export function openSettings(section?: SettingsSectionId): void {
 
 export function closeSettings(): void {
   store.set((s) => ({ settings: { ...s.settings, open: false } }));
+}
+
+/**
+ * 回到已归档的会话列表：它在设置窗口的“历史”分区里，所以是回到概览（上次看的空间），并（重新）打开那一页。
+ * 已归档会话的聚焦页的“返回”与“移除后”都去这里：用户刚从那份列表点进来。
+ * 在聚焦页上时，设置窗口等到概览落定之后才打开（见 syncRoute）；本来就在概览上就直接打开。
+ */
+export function openArchived(): void {
+  const leaving = store.get().route.kind === "session";
+  if (leaving) settingsAfterRoute = "history";
+  navigate({ kind: "overview" });
+  if (!leaving) openSettings("history");
 }
 
 /** 窗口里切换分区；与 openSettings 一样记在内存里，下次不带分区地打开仍停在这里。 */

@@ -180,8 +180,13 @@ describe("Overview · 单 Main Agent 独立画布与标头、列表视图", () =
     );
     // 9 个会话在 100% 缩放下，经典的树放不下（要缩到 77%）：排成多列网格。
     expect(host.querySelector(".scene")?.hasAttribute("data-grid")).toBe(true);
+    // 没拖过任何节点、会话一次到齐所以排布也没有偏离规划：“重置节点布局”仍常驻比例尺里，不设 disabled。
+    expect(localStorage.getItem("ensemble.canvas.positions.v2:origin:cursor:reset"), "前提：没有移动过任何节点").toBeNull();
+    const resetButton = (): HTMLButtonElement | null => host.querySelector<HTMLButtonElement>('.canvas-scale button[aria-label="重置节点布局"]');
+    expect(resetButton(), "没有任何东西可重排，“重置节点布局”也在比例尺里").not.toBeNull();
+    expect(resetButton()!.disabled).toBe(false);
 
-    // 用户再缩小两档（各 ÷1.2）：缩放落在经典的树放得下的 77% 以下，此刻放得下。再点“重置节点布局”。
+    // 用户再缩小两档（各 ÷1.2）：缩放落在经典的树放得下的 77% 以下，此刻放得下。再点比例尺里的“重置节点布局”（真实 DOM 上的按钮，与直接调用引擎是同一件事）。
     const initial = engine.getCamera().k;
     act(() => {
       for (let i = 0; i < 2; i++) engine.zoomBy(1 / 1.2);
@@ -189,7 +194,8 @@ describe("Overview · 单 Main Agent 独立画布与标头、列表视图", () =
     const zoom = engine.getCamera().k;
     expect(zoom).toBeCloseTo(initial / 1.44, 3);
     expect(zoom).toBeLessThan(0.77);
-    act(() => engine.resetLayout());
+    expect(resetButton(), "缩小之后它仍在").not.toBeNull();
+    act(() => resetButton()?.click());
 
     // 布局带着重置时的缩放重新规划（Overview 订阅了引擎记下的排布缩放）：放得下、又不是竖串，就回到经典的树，缩放原样不动。
     expect(host.querySelector(".scene")?.hasAttribute("data-grid")).toBe(false);

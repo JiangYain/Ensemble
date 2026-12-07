@@ -6,6 +6,7 @@ import type {
   AttentionItem,
   ContextItem,
   DeliveryStage,
+  FastMode,
   HarnessId,
   HarnessInfo,
   MessageId,
@@ -138,6 +139,14 @@ export interface DelegateRequest {
   model?: string;
   effort?: string;
   access?: AccessLevel;
+  /**
+   * 要不要用 Fast（更快的速度档）：`true` 明确要，`false` 明确要标准速度（覆盖角色与执行端设置里的默认），省略＝不指定，
+   * 按角色里固定的值，再按用户对这个执行端设的 `fastMode`（见 SetAllowedModelsRequest）。`false` 是有意义的取值：服务端原样透传，不当作没给。
+   * 能不能真的用上 Fast 取决于所选模型是否支持、用户有没有对该执行端禁用，规则只在委派入口一处解析（不在这里复述）。
+   * 老服务不认识这个字段（会被当作未知键忽略，委派照常成功、却不是 Fast）：桥靠 service.json / 健康检查里的 features（fast-mode）判断，
+   * 服务没声明就不发带 `fast` 的请求，见 src/mcp/delegate-request.ts。
+   */
+  fast?: boolean;
   context?: ContextItem[];
   /** 仅 MCP 桥提供；不带它的请求（没有经过 MCP 桥，直接调用 HTTP 入口）由服务端标记为控制台来源。 */
   origin?: Origin;
@@ -206,11 +215,20 @@ export interface ProfilesResponse {
  * 省略 `efforts` 表示不改动已有的档位记录，传 `{}` 清空。
  * `userDefaultModel` 是用户指定的默认模型：字符串＝指定（有限制时必须在 `allowed` 里，不设限时必须是执行端目录里的模型），
  * `null`＝恢复执行端自己的默认，省略＝不改动。新名单把已指定的默认模型排除在外时，服务端会一并清掉它。
+ *
+ * `fastMode` 是用户对这个执行端 Fast（更快的速度档）的策略，与名单、档位、默认模型各管各的：
+ * `off` 默认标准速度、仍允许按次选择（没设置过也是它）；`on` 默认用 Fast；`disabled` 不允许用。
+ * 省略＝不改动（旧版页面只发名单，保存名单不会动它）；保存 `off` 时服务端清掉这一项，文件回到没有这项设置之前的样子。
+ * 想只改它：整个请求只带 `fastMode`（省略 `allowed`，也不带 `efforts` / `userDefaultModel`），名单、档位与默认模型原样保留。
+ * 没带 `fastMode` 时 `allowed` 必须给出（原有协议不变）；带了它而没有 `allowed` 时，别的字段一律不能带，带了以 400 拒绝。
+ * 老服务不认识 `fastMode`（会被当作未知键忽略），而且它要求 `allowed`：只改快速策略的请求在老服务上是 400，不会悄悄成功。
  */
 export interface SetAllowedModelsRequest {
-  allowed: string[] | null;
+  /** 省略仅当带了 `fastMode`（只改快速策略的补丁）；`null` 是“去掉限制”，不是省略。 */
+  allowed?: string[] | null;
   efforts?: Record<string, string[]>;
   userDefaultModel?: string | null;
+  fastMode?: FastMode;
 }
 
 export interface SetAllowedModelsResponse {

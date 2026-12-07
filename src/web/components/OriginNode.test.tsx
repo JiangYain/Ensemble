@@ -205,6 +205,21 @@ describe("来源卡片", () => {
     expect(render({}).querySelector(".o-head > .a-model")).toBeNull();
   });
 
+  it("Antigravity 发起端（含老服务降级或老桥存下的 unknown + Antigravity / antigravity-client）画出官方图标并统一显示 Antigravity", () => {
+    const direct = render({ host: "antigravity", hostLabel: "Antigravity" });
+    expect(direct.querySelector('.o-head .a-mark img.harness-mark[data-harness="antigravity"]')).not.toBeNull();
+    expect(direct.querySelector(".o-head > .a-model")).toBeNull();
+
+    const legacy = render({ host: "unknown", hostLabel: "Antigravity" });
+    expect(legacy.querySelector('.o-head .a-mark img.harness-mark[data-harness="antigravity"]')).not.toBeNull();
+    expect(legacy.querySelector(".o-head > .a-model")).toBeNull();
+
+    const rawClient = render({ host: "unknown", hostLabel: "antigravity-client" });
+    expect(rawClient.querySelector('.o-head .a-mark img.harness-mark[data-harness="antigravity"]')).not.toBeNull();
+    expect(rawClient.querySelector(".o-head > .a-model")).toBeNull();
+    expect(rawClient.getAttribute("data-tip")).toContain("发起端：Antigravity");
+  });
+
   it("控制台发起的来源有用户图标，不再写“你（控制台）”", () => {
     const node = render({ kind: "user", host: "console", hostLabel: "Ensemble" });
     expect(node.querySelector(".o-body")?.textContent).not.toContain("你（控制台）");

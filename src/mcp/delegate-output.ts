@@ -55,6 +55,8 @@ function createdOutput(prepared: PreparedDelegation, response: DelegateResponse,
     renderSessionDetail({ ...summary, parentSessionIds: undefined }, { panelUrl }),
     // 角色的回执：每个字段取自角色、你显式传的、还是默认；角色里写了但没用上的取值也如实说明。
     ...(response.profile ? renderRoleEcho(response.profile) : []),
+    // Fast 的回执：只在调用方显式传了 `fast` 时写，说明这是请求、执行端确认了没有（模型旁的 Fast 标记只来自执行端的回报）。
+    ...fastRequestLines(prepared.fast, summary.fast),
     // 会话引用的回执：每个被引用的会话取到了什么（取自第几次运行、字符数、文件数、有没有被截断），只陈述事实。
     ...(response.contextRefs ? renderContextRefs(response.contextRefs) : []),
     workspaceSourceLine(prepared.cwdSource),
@@ -70,9 +72,26 @@ function createdOutput(prepared: PreparedDelegation, response: DelegateResponse,
     data: {
       sessionId: response.sessionId, runId: response.runId, panelUrl, phase: summary.phase, harness: summary.harness,
       ...(response.profile ? { profile: response.profile } : {}),
+      // 显式传了 `fast` 时：请求的值，以及执行端已经回报的实际值（刚派发时多半还没有，就只有 requested）。
+      ...(prepared.fast !== undefined ? { fast: { requested: prepared.fast, ...(summary.fast !== undefined ? { actual: summary.fast } : {}) } } : {}),
       ...(response.contextRefs ? { contextRefs: response.contextRefs } : {}),
     },
   };
+}
+
+/**
+ * 显式传了 `fast` 时的回执：请求不是结果。会话实际在哪个档位只看执行端的回报（`summary.fast`；模型旁的 Fast 标记也取自它），
+ * 刚派发时它多半还没回报；回报与请求不一致（要了 Fast 得到标准、要了标准得到 Fast）如实写出，不替它圆。没传 `fast` 时一个字也不写。
+ * 角色或默认值决定的 Fast，来源在上面的角色回执里（`fast setting from the role` / `by default`），这里只管调用方自己的请求。
+ */
+function fastRequestLines(requested: boolean | undefined, actual: boolean | undefined): string[] {
+  if (requested === undefined) return [];
+  const asked = requested ? "Fast" : "standard speed";
+  if (actual === undefined) {
+    return [`    fast: you asked for ${asked}; the harness has not reported the speed yet${requested ? " — the model is marked `Fast` once it confirms" : ""}.`];
+  }
+  if (actual === requested) return [`    fast: you asked for ${asked}; the harness confirms it.`];
+  return [`    fast: you asked for ${asked}, but the harness reports ${actual ? "Fast" : "standard speed"}.`];
 }
 
 const CWD_SOURCE_TEXT: Record<CwdSource, string> = {

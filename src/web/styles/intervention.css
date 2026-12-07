@@ -179,37 +179,35 @@
   color: var(--conv-warn);
 }
 
-/* ───────────────────────── 干预输入 ─────────────────────────
- *
- * 一个整体：输入区、提示、工具条在同一张卡里，没有分开的“输入框”和“按钮栏”。
- * 与阅读列同宽；卡片与里面的按钮都是直角，6px 的内边距让发送键落在右下角时与外框的两条边等距。 */
+/* ───────────────────────── 干预输入 ───────────────────────── */
 
 .composer {
-  container: composer / inline-size;
   flex: none;
+  z-index: 2; /* 分隔线始终在时间线底部渐隐层之上。 */
   width: 100%;
-  max-width: calc(var(--conv-measure) + 2 * var(--conv-gutter));
-  margin: 0 auto;
-  padding: 0 var(--conv-gutter) 16px;
+  padding-bottom: 16px;
+  background: var(--conv-surface);
+}
+
+/* 分隔线贯穿对话列，输入文字与工具条沿用正文的宽度和左右留白。 */
+.composer-box,
+.composer-closed {
+  border-block-start: 1px solid var(--conv-rule);
+  padding-inline: max(var(--conv-gutter), calc((100% - var(--conv-measure)) / 2));
 }
 
 .composer-box {
-  background: var(--conv-surface);
-  box-shadow: 0 0 0 1px var(--conv-rule), 0 1px 2px color-mix(in srgb, var(--fill) 4%, transparent);
-  transition: box-shadow var(--dur) var(--ease-out);
+  container: composer / inline-size;
+  transition: border-color var(--dur-fast) var(--ease-out);
 }
 
-/* 键盘焦点：朱砂细环加一圈淡晕（同输入框的聚焦样式）。 */
 .composer-box:focus-within {
-  box-shadow: 0 0 0 1px var(--conv-live), 0 0 0 4px color-mix(in srgb, var(--conv-live) 10%, transparent);
+  border-block-start-color: var(--conv-ink-3);
 }
 
-/* 失败或超长：环换成红色，聚焦时也保持（红色是出了问题，不是“焦点”）。 */
 .composer-box[data-error],
-.composer-box[data-over],
-.composer-box[data-error]:focus-within,
-.composer-box[data-over]:focus-within {
-  box-shadow: 0 0 0 1px var(--conv-danger), 0 0 0 4px color-mix(in srgb, var(--conv-danger) 10%, transparent);
+.composer-box[data-over] {
+  border-block-start-color: var(--conv-danger);
 }
 
 .composer-box textarea {
@@ -217,7 +215,7 @@
   width: 100%;
   min-height: 46px;
   max-height: clamp(96px, 32vh, 240px);
-  padding: 13px 16px 4px;
+  padding: 12px 0 4px;
   border: 0;
   background: transparent;
   color: var(--conv-ink);
@@ -238,13 +236,13 @@
   outline: none;
 }
 
-/* 提示（发送失败的原因、超长）与字数，放在卡片里、输入区下面，不另起一行脚注。 */
+/* 失败原因与字数放在输入文字和工具条之间。 */
 .composer-notice {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  padding: 2px 16px 6px;
+  padding: 2px 0 6px;
   font-size: 12px;
   line-height: 18px;
 }
@@ -277,8 +275,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 48px;
-  padding: 6px;
+  min-height: 44px;
+  padding: 4px 0;
 }
 
 .composer-mode {
@@ -320,13 +318,13 @@
   align-items: center;
   gap: 6px;
   height: 28px;
-  padding: 0 6px 1px 8px;
+  padding: 0 0 1px;
   color: var(--conv-ink-3);
   font-size: 12px;
   white-space: nowrap;
 }
 
-/* 能力与投递方式：纯文字的注记。位置会随宽度变化（窄时换到第二行），内容与悬停说明始终都在。 */
+/* 投递时机：纯文字的注记，只说这条消息何时交给执行端（立即 / 回合结束 / 运行结束后）。位置会随宽度变化（窄时换到第二行），内容始终都在。 */
 .composer-meta {
   display: flex;
   flex: 1 1 0;
@@ -345,14 +343,6 @@
   font-size: 12px;
   line-height: 18px;
   white-space: nowrap;
-}
-
-.cap-note[data-tone="ok"] {
-  color: var(--conv-ink-2);
-}
-
-.cap-note[data-tone="amber"] {
-  color: var(--conv-warn);
 }
 
 .composer-actions {
@@ -394,17 +384,25 @@
 .composer .send-btn {
   width: 36px;
   height: 36px;
-  padding: 0 0 1px;
+  padding: 0;
+  border-radius: 50%;
+  box-shadow: none;
 }
 
-/* 已结束的会话：不放一个灰掉的输入框，只用一行字说明原因；它不是控件，所以没有环。 */
+@media (pointer: coarse) {
+  .composer .send-btn {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* 已关闭的会话只显示原因。 */
 .composer-closed {
   display: flex;
   align-items: center;
   gap: 8px;
   min-height: 48px;
-  padding: 0 16px 1px;
-  background: var(--conv-hover);
+  padding-block: 0 1px;
   color: var(--conv-ink-2);
   font-size: 13px;
   line-height: 20px;
@@ -414,7 +412,7 @@
   flex: none;
 }
 
-/* 窄：状态与操作分成两行，能力注记放到第二行。英文的注记更长，所以换行得更早一点。 */
+/* 窄：状态与操作分成两行，投递时机注记放到第二行。英文的注记更长，所以换行得更早一点。 */
 @container composer (max-width: 460px) {
   .composer-bar {
     flex-wrap: wrap;
@@ -424,7 +422,7 @@
   .composer-meta {
     order: 3;
     flex: 1 1 100%;
-    padding: 0 6px 4px;
+    padding: 0 0 4px;
   }
 }
 
@@ -437,7 +435,7 @@
   html:not([lang="zh-CN"]) .composer-meta {
     order: 3;
     flex: 1 1 100%;
-    padding: 0 6px 4px;
+    padding: 0 0 4px;
   }
 }
 

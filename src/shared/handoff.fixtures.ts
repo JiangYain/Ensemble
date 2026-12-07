@@ -28,6 +28,22 @@ export function say(log: EventLog, runId: string, itemId: string, text: string, 
   log.push({ kind: "assistant.completed", data: { itemId } }, { runId });
 }
 
+/**
+ * 一段还在流式输出的助手文字：只有一段增量，没有 completed，运行也没有结束——运行进行途中日志里的样子。
+ * 同一个 itemId 再调用一次，增量接在后面；绝大多数执行端在这个阶段还没有标 phase（`phase` 缺省）。
+ */
+export function stream(log: EventLog, runId: string, itemId: string, text: string, phase?: Phase): void {
+  log.push({ kind: "assistant.delta", data: { itemId, text, ...(phase ? { phase } : {}) } }, { runId });
+}
+
+/** 排队中的一次运行：有触发它的消息与 `run.queued`，没有开始。运行序号就是 `index`（第 1 次是任务，之后都是续聊）。 */
+export function queueRun(log: EventLog, id: string, index: number): void {
+  const trigger: Run["trigger"] = index === 1 ? "task" : "follow_up";
+  const messageId = `msg_${id}`;
+  log.message(messageId, trigger, `message for ${id}`);
+  log.run(id, index, messageId, trigger);
+}
+
 export function finish(log: EventLog, runId: string): void {
   log.push({ kind: "run.completed", data: {} }, { runId });
 }

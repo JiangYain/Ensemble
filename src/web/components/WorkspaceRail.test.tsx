@@ -95,6 +95,8 @@ describe("WorkspaceRail · 会话页里的兄弟会话（稳定顺序与可见�
           workspaces={buildWorkspaces(sessions)}
           sessions={sessions}
           currentScope={{ kind: "origin", key: origin }}
+          expanded={new Set()}
+          setExpanded={() => {}}
           {...(focus ? { focusedSessionId: focus, focusedOriginKey: origin } : {})}
         />,
       ),

@@ -11,7 +11,9 @@ import {
   setRailCollapsed,
   store,
 } from "./lib/app";
+import { api } from "./lib/api";
 import { ARCHIVED_AT } from "./lib/archive.fixtures";
+import type { SessionSummary } from "@shared/types";
 
 // 测试里没有服务：不订阅实时流，也不让路由模块去读取详情；路由与连接状态直接由 store 提供。
 vi.mock("./lib/live", () => ({ startLive: () => () => {} }));
@@ -96,6 +98,31 @@ describe("App：方案 A 工作空间骨架（左侧栏 + 窄屏顶栏 + ⌘K �
     );
   };
   const app = (): HTMLElement => host.querySelector<HTMLElement>(".app")!;
+  const popup = (): HTMLElement | null => document.querySelector('[role="menu"]');
+  const press = (key: string, init: KeyboardEventInit = {}): KeyboardEvent => {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+    act(() => void document.activeElement!.dispatchEvent(event));
+    return event;
+  };
+  const openContextMenu = (row: HTMLElement): void => {
+    act(() => void row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 })));
+    expect(popup()).not.toBeNull();
+  };
+  const mountSessionRail = (): Record<string, SessionSummary> => {
+    const siblings: SessionSummary[] = Array.from({ length: 12 }, (_, i) => ({
+      ...s1.summary,
+      id: `ses_sibling_${i}`,
+      title: `会话 ${i}`,
+      phase: "done",
+      createdAt: new Date(Date.parse(s1.summary.createdAt) - (i + 1) * 60_000).toISOString(),
+    }));
+    const sessions = Object.fromEntries([{ ...s1.summary, phase: "done" as const }, s2.summary, ...siblings].map((session) => [session.id, session]));
+    act(() => store.set({ sessions }));
+    mount();
+    goSession();
+    return sessions;
+  };
+  const siblingRows = (): HTMLElement[] => [...host.querySelectorAll<HTMLElement>('.rail-sibling[data-rail-row^="session:"]')];
 
   it("宽屏概览：显示极简左侧栏、空间标头与右下角图纸比例尺，彻底移除旧底部胶囊 nav.dock", () => {
     mount();
@@ -237,6 +264,106 @@ describe("App：方案 A 工作空间骨架（左侧栏 + 窄屏顶栏 + ⌘K �
     expect(store.get().confirm).toBeUndefined();
   });
 
+  it.each(["Ctrl+B", "860px"])("侧栏因 %s 卸载再挂载时保留展开状态，菜单随旧侧栏关闭", (path) => {
+    mountSessionRail();
+    expect(siblingRows()).toHaveLength(6);
+    openContextMenu(siblingRows()[2]!);
+    // 列表级的“展开其余 n 个会话”在会话自己的动作之后，是最后一项。
+    press("End");
+    press("Enter");
+    expect(siblingRows()).toHaveLength(13);
+    openContextMenu(siblingRows()[2]!);
+
+    if (path === "Ctrl+B") press("b", { ctrlKey: true });
+    else setViewportWidth(859);
+    expect(host.querySelector(".rail-panel")).toBeNull();
+    expect(popup()).toBeNull();
+
+    if (path === "Ctrl+B") press("b", { ctrlKey: true });
+    else setViewportWidth(860);
+    expect(siblingRows()).toHaveLength(13);
+    expect(popup()).toBeNull();
+  });
+
+  it.each(["侧栏右键菜单", "会话操作菜单"])("Ctrl+K 关闭%s，再把焦点交给快切器并在对话框内循环", (source) => {
+    mountSessionRail();
+    const railMenu = source === "侧栏右键菜单";
+    const trigger = railMenu ? siblingRows()[2]! : host.querySelector<HTMLElement>('.focus button[aria-label="会话操作"]')!;
+    if (railMenu) openContextMenu(trigger);
+    else act(() => trigger.click());
+    expect(popup()?.contains(document.activeElement)).toBe(true);
+
+    press("k", { ctrlKey: true });
+    expect(popup()).toBeNull();
+    expect(siblingRows()).toHaveLength(6);
+    expect(trigger.hasAttribute("data-menu-open")).toBe(false);
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-label="快速切换"]')!;
+    expect(document.activeElement).toBe(dialog.querySelector(".switcher-input"));
+
+    const stops = [...dialog.querySelectorAll<HTMLElement>("button, input")].filter((el) => el.tabIndex >= 0 && !el.matches(":disabled"));
+    for (const stop of stops) Object.defineProperty(stop, "offsetParent", { value: dialog });
+    const first = stops[0]!;
+    const last = stops.at(-1)!;
+    first.focus();
+    expect(press("Tab", { shiftKey: true }).defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(last);
+    expect(press("Tab").defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(first);
+    press("Escape");
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("Tab 的两个方向都从侧栏触发行继续，点外部则保留外部焦点", () => {
+    mountSessionRail();
+    const trigger = siblingRows()[2]!;
+    for (const shiftKey of [false, true]) {
+      openContextMenu(trigger);
+      expect(press("Tab", { shiftKey }).defaultPrevented).toBe(false);
+      expect(popup()).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+    }
+
+    openContextMenu(trigger);
+    const outside = host.querySelector<HTMLElement>('.focus button[aria-label="会话操作"]')!;
+    outside.focus();
+    act(() => void outside.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })));
+    expect(popup()).toBeNull();
+    expect(document.activeElement).toBe(outside);
+  });
+
+  it.each(["Escape", "Enter"])("Main Agent 换组后，%s 归还焦点给带菜单标记的同一会话行", (key) => {
+    const sessions = mountSessionRail();
+    const original = siblingRows()[2]!;
+    const current = s1.summary.id;
+    openContextMenu(original);
+    act(() => store.set({ sessions: { ...sessions, [current]: { ...sessions[current]!, phase: "running" } } }));
+
+    expect(original.isConnected).toBe(false);
+    const remounted = siblingRows().find((row) => row.dataset.railRow === original.dataset.railRow)!;
+    expect(remounted.hasAttribute("data-menu-open")).toBe(true);
+    if (key === "Enter") press("End");
+    press(key);
+    expect(popup()).toBeNull();
+    expect(siblingRows()).toHaveLength(key === "Enter" ? 13 : 6);
+    expect(document.activeElement).toBe(remounted);
+  });
+
+  it.each([true, false])("实时变化移走触发行时，仅在菜单拥有焦点时回到当前行（%s）", (menuOwnsFocus) => {
+    const sessions = mountSessionRail();
+    const original = siblingRows()[2]!;
+    const deletedId = original.dataset.railRow!.slice("session:".length);
+    const outside = host.querySelector<HTMLElement>('.focus button[aria-label="会话操作"]')!;
+    openContextMenu(original);
+    if (!menuOwnsFocus) outside.focus();
+    const remaining = { ...sessions };
+    delete remaining[deletedId];
+    act(() => store.set({ sessions: remaining }));
+
+    expect(popup()).toBeNull();
+    expect(original.isConnected).toBe(false);
+    expect(document.activeElement).toBe(menuOwnsFocus ? host.querySelector('.rail-sibling[aria-current="page"]') : outside);
+  });
+
   it("聚焦页：宽屏保留左侧栏并展开兄弟会话，连接异常在无侧栏时以轻量 .status-notices 显示", () => {
     mount();
     goSession();
@@ -292,5 +419,50 @@ describe("App：方案 A 工作空间骨架（左侧栏 + 窄屏顶栏 + ⌘K �
     } finally {
       location.hash = "";
     }
+  });
+
+  describe("已归档的会话在设置“历史”里，不占主界面", () => {
+    // “历史”分区打开时会读一次留存策略：不碰网络。
+    beforeEach(() => void vi.spyOn(api, "retention").mockResolvedValue({ retention: { keepDays: null, keepCount: null } }));
+    afterEach(() => void vi.mocked(api.retention).mockRestore());
+    const shelved = (): SessionSummary => ({ ...s1.summary, archivedAt: ARCHIVED_AT, archivedBy: "user" });
+    const settingsDialog = (): HTMLElement | null => document.body.querySelector<HTMLElement>('[role="dialog"][aria-label="设置"]');
+    const archive = (): void =>
+      act(() => store.set({ sessions: { [s2.summary.id]: s2.summary }, archived: { [s1.summary.id]: shelved() }, archivedLoaded: true, archivedCount: 1 }));
+
+    it("侧栏没有“已归档”一行，主区域也没有列表；打开设置的“历史”才看到它", () => {
+      archive();
+      mount();
+      expect(host.querySelector(".rail-archived")).toBeNull();
+      expect(host.querySelector(".rail-nav")?.textContent).not.toContain("已归档");
+      expect(host.querySelector(".arow")).toBeNull();
+
+      act(() => openSettings("history"));
+      const rows = [...settingsDialog()!.querySelectorAll(".arow .arow-title")].map((title) => title.textContent);
+      expect(rows).toEqual([s1.summary.title]);
+      act(() => closeSettings());
+    });
+
+    it("窄屏顶栏也一样：只写当前空间，没有“已归档”的变体", () => {
+      archive();
+      setViewportWidth(700);
+      mount();
+      expect(host.querySelector(".ws-topbar-name")?.textContent).not.toBe("已归档");
+      expect(host.querySelector(".rail-archived")).toBeNull();
+    });
+
+    // 聚焦页点“返回”重新打开“历史”要等路由落定，这里的路由被替换成空操作，那条路径由 lib/route.archived.test.ts（真路由）与 Focus.archived.test.tsx 守着。
+    it("从设置的“历史”点一行进入聚焦页，设置窗口随之收起", () => {
+      archive();
+      mount();
+      try {
+        act(() => openSettings("history"));
+        act(() => settingsDialog()!.querySelector<HTMLElement>(".arow")!.click());
+        expect(store.get().settings.open).toBe(false);
+        expect(location.hash).toBe(`#/s/${s1.summary.id}`);
+      } finally {
+        location.hash = "";
+      }
+    });
   });
 });

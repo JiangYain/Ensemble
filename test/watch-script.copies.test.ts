@@ -33,7 +33,7 @@ function unionMembers(name: string): string[] {
 // ───────────────────────── 与应用同口径 ─────────────────────────
 
 describe("the copies of shared logic stay in step with the app", () => {
-  const harnesses = ["cursor", "codex", "pi", "claude", "opencode", "dsh", "fixture"] as const;
+  const harnesses = ["cursor", "codex", "pi", "claude", "opencode", "dsh", "agy", "fixture"] as const;
   const runtimes = ["native", "driver", "fixture"] as const;
   const phases = ["ready", "starting", "queued", "running", "done", "failed", "cancelled", "stopped", "lost"] as const;
 

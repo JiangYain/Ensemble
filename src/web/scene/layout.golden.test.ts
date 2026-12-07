@@ -30,6 +30,8 @@ import { digestOf, goldenCases, type GoldenCase, type LayoutDigest } from "./lay
  * 所以“两个来源共用 Folder 与 Git 卡”的 8 个用例只有 hash 变了（nodes、edges、bounds、grid、fitAll 都没变），其余 136 个原样。排法没动：
  * 把夹具临时改回旧写法、用同一份代码跑，144 个摘要与改名前的记录逐项一致；只更新了这 8 个 hash。
  *
+ * 2026-12-01：Main Agent 固定在所属会话块的左侧。更新相应的坐标、锚点与取景摘要，保留节点和连线清单。
+ *
  * 不要用现在的代码重新生成 layout.golden.json 来“让测试通过”：那样这份对照就什么也证明不了。
  * 只有布局被有意改变时才更新它，并且要在提交说明里写明改了什么、为什么。重新生成的做法：写一个临时脚本，对 `goldenCases()` 的每个用例算
  * `digestOf(layoutScene(entry.sessions, entry.options))`，以 `{ cases: { "<用例名>": 摘要 } }` 的形状 `JSON.stringify(…, null, 2)`

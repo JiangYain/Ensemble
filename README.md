@@ -1,6 +1,6 @@
 # Ensemble
 
-Ensemble is an [Agent Plugin](https://agent-plugins.org/) (MCP server + local service + web panel): your agent hands work to full Cursor, Codex, Pi, Claude Code, OpenCode and DSH sessions, and you watch and steer them live in a local web page.
+Ensemble is an [Agent Plugin](https://agent-plugins.org/) with an MCP server, local service and web panel. Your agent can delegate work to Cursor, Codex, Pi, Claude Code, OpenCode, DSH and Antigravity CLI sessions. You can follow and steer them live in your browser.
 
 https://github.com/user-attachments/assets/f7290d1a-68c3-45f7-86eb-4116bf2809f0
 

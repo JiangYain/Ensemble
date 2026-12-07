@@ -25,7 +25,7 @@ export function useEmptiedSpace(route: Route, scope: WorkspaceScope, workspaces:
   useEffect(() => {
     // 快照到达之前什么都不认定：空的 workspaces 不代表“被清空”。
     if (!ready) return;
-    // 只有概览页上的某个 Main Agent 空间才有“被清空”这回事；聚焦页、“已归档”视图、全部空间、进行中都不涉及。
+    // 只有概览页上的某个 Main Agent 空间才有“被清空”这回事；聚焦页、全部空间、进行中都不涉及。
     if (route.kind !== "overview" || scope.kind !== "origin") {
       seen.current = undefined;
       return;

@@ -1,5 +1,5 @@
 /**
- * 仅供测试使用：会话引用展开的三份套件（context-refs.test.ts、context-refs.reject.test.ts、context-refs.merge.test.ts）共用的假中枢与造数据的辅助。
+ * 仅供测试使用：会话引用展开的四份套件（context-refs.test.ts、context-refs.reject.test.ts、context-refs.merge.test.ts、context-refs.active.test.ts）共用的假中枢与造数据的辅助。
  *
  * 假中枢只实现 prepareSessionContext 用到的四个方法（`ContextRefHub`），它直接满足这个类型，不必硬转成 `EventHub`。
  * 冷会话与真正的中枢一样不能同步读事件（调用 `events()` 会抛），读它的日志只能走 `readEvents()`——
@@ -11,7 +11,7 @@
 import { LIMITS } from "@shared/constants";
 import type { EnsembleEvent } from "@shared/events";
 import type { HandoffPart } from "@shared/handoff";
-import { finish, say, startRun } from "@shared/handoff.fixtures";
+import { finish, queueRun, say, startRun, stream } from "@shared/handoff.fixtures";
 import { EventLog } from "@shared/testing";
 import type { ContextItem, HarnessId, ModelRef, SessionPhase, SessionSummary } from "@shared/types";
 import { expect } from "vitest";
@@ -66,6 +66,27 @@ export function answered(id = UP, spec: Spec = {}, answer = ANSWER): Fake {
     say(log, "run_1", "item_0", answer, "final");
     finish(log, "run_1");
   });
+}
+
+/** `streaming` 默认写下的半截文字（停在单词中间）。 */
+export const PARTIAL = "Parser fixed, now running the te";
+
+/**
+ * 还在进行的上游：第 1 次运行已经开始，写了半截没有标记的文字，没有任何终态事件。
+ * 默认是热的（进行中的会话一定在内存里）、阶段是 running；`log` 留给测试继续往里写（`events` 与日志是同一个数组）。
+ */
+export function streaming(id = UP, spec: Spec = {}, text = PARTIAL): Fake & { log: EventLog } {
+  const log = new EventLog(id);
+  log.created();
+  startRun(log, "run_1", 1);
+  stream(log, "run_1", "item_0", text);
+  const merged: Spec = { phase: "running", hot: true, ...spec };
+  return { summary: summaryOf(id, merged, log.events.length), events: log.events, hot: merged.hot ?? true, log };
+}
+
+/** 排队等并发名额的上游：第一次运行已排队，还没有开始，一个字都没有写。 */
+export function waiting(id = UP, spec: Spec = {}): Fake {
+  return fake(id, { phase: "queued", hot: true, ...spec }, (log) => queueRun(log, "run_1", 1));
 }
 
 export class FakeHub implements ContextRefHub {

@@ -4,6 +4,7 @@ import { effortsLimited, resolveModelChoices } from "@shared/models";
 import type { HarnessesResponse } from "@shared/protocol";
 import type { ServiceClient } from "./client";
 import { renderHarness } from "./format";
+import { fastData, harnessFast } from "./format-fast";
 import { profilesData, renderProfiles } from "./format-profiles";
 import { conversationIdField, type Guard } from "./tool-call";
 
@@ -18,7 +19,7 @@ export function registerHarnessesTool(server: McpServer, deps: HarnessesToolDeps
     "harnesses",
     {
       title: "List available harnesses",
-      description: "Show which harnesses (Cursor, Codex, Pi, Claude Code, OpenCode, DSH) are ready, the models you may choose (the user can restrict these per harness), which abilities are verified, and which access levels are really enforced, plus any roles the user defined (usable as `profile` in `delegate`). Call this before delegating if unsure.",
+      description: "Show which harnesses (Cursor, Codex, Pi, Claude Code, OpenCode, DSH, Antigravity CLI) are ready, the models you may choose (the user can restrict these per harness), which of them support Fast mode (`fast` in `delegate`) with the harness's own description and the user's Fast policy for that harness, which abilities are verified, and which access levels are really enforced, plus any roles the user defined (usable as `profile` in `delegate`, with the Fast setting each one binds). Call this before delegating if unsure.",
       inputSchema: {
         refresh: z.boolean().optional().describe("Re-check instead of using the cached result."),
         conversationId: conversationIdField,
@@ -30,6 +31,7 @@ export function registerHarnessesTool(server: McpServer, deps: HarnessesToolDeps
         const response = await deps.client.request<HarnessesResponse>("GET", `/api/harnesses${args.refresh ? "?refresh=1" : ""}`, { timeoutMs: 60_000, signal: call.signal });
         const entries = response.harnesses.map((harness) => {
           const choices = resolveModelChoices(harness);
+          const fast = harnessFast(harness, choices);
           return {
             text: renderHarness(harness, choices),
             data: {
@@ -54,6 +56,8 @@ export function registerHarnessesTool(server: McpServer, deps: HarnessesToolDeps
                     ...(effortsLimited(harness, model.id) ? { limitedByUser: true } : {}),
                   }]),
               ),
+              // Fast：用户的策略（off / on / disabled）与目录标了支持的开放模型（描述是执行端的原文）；没有可说的（多数执行端、老服务）就没有这一项。
+              ...(fast ? { fast: fastData(fast) } : {}),
               ...(choices.kind === "blocked" ? { modelSettingsIssue: choices.issue } : {}),
             },
           };

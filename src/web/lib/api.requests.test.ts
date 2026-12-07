@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 /** 路由与请求体里的每个字段，更早的服务都认得。 */
-const UNCHANGED = ["state", "harnesses", "setAllowedModels", "session", "git", "events", "send", "cancel", "stop", "remove"];
+const UNCHANGED = ["state", "harnesses", "session", "git", "events", "send", "cancel", "stop", "remove"];
 
 /**
  * 更早的服务没有这条路由：显式的 404。界面靠快照里缺少对应字段（concurrency / profiles / archivedCount）不给入口，
@@ -31,10 +31,12 @@ const NEW_ROUTE = [
   "retention",
   "setRetention",
   "report",
+  "version",
+  "updateVersion",
 ];
 
-/** 路由是旧的，但多了一个旧服务会悄悄忽略的参数。 */
-const NEW_PARAM = ["sessions"];
+/** 路由是旧的，但多了一个旧服务不认得的参数：sessions 的 archived 与 setAllowedModels 的 fastMode（后者只有执行端信息带 supportsFast / fastMode 时才有入口）。 */
+const NEW_PARAM = ["sessions", "setAllowedModels"];
 
 /** 更早的服务对这两个已有端点的请求体认得的字段（当时 schemas.ts 里的 setModelsBody 与 sendBody）。 */
 const LEGACY_FIELDS = {
@@ -83,7 +85,7 @@ describe("每个请求都归了类", () => {
 });
 
 describe("与更早的服务一致的请求", () => {
-  it("设置允许的模型：请求体只有 allowed / efforts / userDefaultModel，没给的不写进去（null 是有意义的值，照写）", async () => {
+  it("设置允许的模型（不带 Fast 时）：请求体只有 allowed / efforts / userDefaultModel，没给的不写进去（null 是有意义的值，照写）", async () => {
     const sent = serve();
     await api.setAllowedModels("codex", ["m-a"], { "m-a": ["low"] }, "m-a");
     await api.setAllowedModels("codex", null);
@@ -142,6 +144,18 @@ describe("与更早的服务一致的请求", () => {
 });
 
 describe("新路由：更早的服务回 404，这里留一份地址与请求体", () => {
+  it("版本检查可强制刷新，安装时传入目标和选中的版本", async () => {
+    const sent = serve();
+    await api.version();
+    await api.version(true);
+    await api.updateVersion("codex", "1.2.3");
+    expect(shape(sent)).toEqual([
+      ["GET", "/api/version", undefined],
+      ["GET", "/api/version?refresh=1", undefined],
+      ["POST", "/api/version/update", { target: "codex", version: "1.2.3" }],
+    ]);
+  });
+
   it("并发上限：max 这个键必须出现，清掉指定写成 null（省略不等于清掉）", async () => {
     const sent = serve();
     await api.setConcurrency(5);
@@ -209,6 +223,21 @@ describe("已有路由上的新参数", () => {
     await api.sessions({ archived: "include" });
 
     expect(sent.map((request) => request.url)).toEqual(["/api/sessions", "/api/sessions?archived=only", "/api/sessions?archived=include"]);
+  });
+
+  it("设置允许的模型里的 Fast 策略：只改 Fast 时请求体就是单独的 fastMode，不夹带 allowed；与模型一起存时放在同一份请求体里；off 也照写（服务端据此清掉记录）", async () => {
+    const sent = serve();
+    await api.setAllowedModels("codex", undefined, undefined, undefined, "disabled");
+    await api.setAllowedModels("codex", undefined, undefined, undefined, "off");
+    await api.setAllowedModels("codex", ["m-a"], { "m-a": ["low"] }, "m-a", "on");
+    await api.setAllowedModels("codex", null, undefined, undefined, "on");
+
+    expect(shape(sent)).toEqual([
+      ["PUT", "/api/harnesses/codex/models", { fastMode: "disabled" }],
+      ["PUT", "/api/harnesses/codex/models", { fastMode: "off" }],
+      ["PUT", "/api/harnesses/codex/models", { allowed: ["m-a"], efforts: { "m-a": ["low"] }, userDefaultModel: "m-a", fastMode: "on" }],
+      ["PUT", "/api/harnesses/codex/models", { allowed: null, fastMode: "on" }],
+    ]);
   });
 });
 

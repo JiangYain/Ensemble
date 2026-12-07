@@ -38,14 +38,15 @@ it("shows only model and effort beneath the title and omits the native badge", (
   }
 });
 
-it("keeps the effort badge in the executor's raw value under a Chinese UI, while its tooltip and the rest of the header stay translated", () => {
+it.each([false, true])("keeps the raw effort and reported Fast setting (%s) in the localized header", (fast) => {
   const log = new EventLog("ses_focus_effort");
   log.created({
-    harness: "cursor",
+    harness: "codex",
     runtime: "native",
-    model: { label: "DeepSeek V4.1 Flash 1017" },
+    model: { label: "GPT-6.2" },
     effort: "high",
   });
+  log.push({ kind: "session.updated", data: { patch: { fast } } });
   const state = replay(log.events);
   if (!state) throw new Error("missing session state");
   const summary = toSummary(state);
@@ -59,7 +60,7 @@ it("keeps the effort badge in the executor's raw value under a Chinese UI, while
     act(() => root.render(<Focus id={summary.id} />));
     const chips = [...host.querySelectorAll<HTMLElement>(".head-chips .chip")];
     // 中文界面里档位徽标仍然写执行端的英文短值，不翻译成「高」。
-    expect(chips.map((chip) => chip.textContent)).toEqual(["DeepSeek V4.1 Flash 1017", "high"]);
+    expect(chips.map((chip) => chip.textContent)).toEqual(fast ? ["GPT-6.2", "high", "Fast"] : ["GPT-6.2", "high"]);
     const effortChip = chips[1]!;
     expect(effortChip.textContent).toBe("high");
     expect(effortChip.textContent).not.toBe("高");

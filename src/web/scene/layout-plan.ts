@@ -1,14 +1,14 @@
-import { blockShapes, placeBlock, type BlockShape, type Offset, type OriginPlacement } from "./layout-block";
+import { blockShapes, placeBlock, type BlockShape, type Offset } from "./layout-block";
 import { cellsFor, GUTTER } from "./layout-cells";
 import type { Joins } from "./layout-converge";
 import { createFoldTree } from "./layout-fold";
 import { FIT_ALL_MIN_ZOOM, NODE, type Area } from "./layout-geometry";
-import { packOffsets, planPack, type PackPlan, type PackTile } from "./layout-pack";
+import { packOffsets, planPack, type PackTile } from "./layout-pack";
 
 /**
  * 格点排布的规划入口（规划式排布，见 `LayoutOptions.grid`）：经典的树放不下、放得下却是一条细长的竖串（见 `isSlender`）、
  * 或横屏里单个来源下叠着 3 个以上没有子会话的根会话（见 layout-stacked）时，试着把全部来源块改排成同一张格子里的规则网格——
- * 来源卡在上或在左，会话们按创建先后一行行装进去，父会话与它的子会话成块，
+ * 每个来源块的最左一列留给来源卡，会话按创建先后排在右侧，父会话与它的子会话成块，
  * 来源块再按取景区域的宽高比分成几列竖排。在所有可能里取“放得下的缩放最大”的一种，所以外框的宽高比自然贴着取景区域。
  * 这里只做规划；摆出来核对后是否采用，由 layout-scene-select 的 `planScene` 决定。
  */
@@ -29,6 +29,8 @@ export interface LatticeCluster {
 export interface LatticeInput {
   area: Area;
   compact: boolean;
+  /** 横屏里单列已经放得下时，尝试把会话排成至少两列。 */
+  wrapRoots?: boolean;
   blocks: readonly LatticeBlock[];
   /** 节点的子节点（按创建先后）；来源卡的子节点是它的根会话。叶子是空数组。 */
   kidsOf: (id: string) => readonly string[];
@@ -64,9 +66,6 @@ const MAX_CONTAINER = 40;
  */
 export const SMALL_FAMILY = 5;
 
-/** 来源卡的两种摆法；同样大时在上面的排前面（与原来的网格形态一致）。 */
-const PLACEMENTS: readonly OriginPlacement[] = ["top", "left"];
-
 export function planLattice(input: LatticeInput): Lattice | undefined {
   const { area, blocks, clusters } = input;
   const cells = cellsFor(input.compact);
@@ -79,23 +78,18 @@ export function planLattice(input: LatticeInput): Lattice | undefined {
     (id, size) => size <= SMALL_FAMILY && !originIds.has(id),
   );
 
-  // 整张画布的来源卡用同一种摆法（全部空间里不再有的在上、有的在左）：按摆法各规划一遍，整体缩放更大的采用，一样大取在上面的。
-  // 只有一个来源块时没有“统一”可言，仍让它在两种摆法里自己取最优（见 blockShapes，打平时取更窄的）——单来源画布的排布与统一之前逐字相同；
-  // 多个来源块时统一的代价是整体缩放可能比各挑各的略小。
-  const placements: readonly (OriginPlacement | undefined)[] = blocks.length === 1 ? [undefined] : PLACEMENTS;
-  let chosen: { plan: PackPlan; tiles: PackTile[] } | undefined;
-  for (const placement of placements) {
-    const shapes = new Map(blocks.map((block) => [block.key, blockShapes(tree, block.originId, placement, input.joins)]));
-    const tiles: PackTile[] = clusters.map((cluster) => ({
-      lead: cluster.lead,
-      weight: cluster.weight,
-      members: cluster.keys.map((key) => ({ key, shapes: shapes.get(key) as BlockShape[] })),
-    }));
-    const plan = planPack(tiles, area, cells);
-    if (plan && (!chosen || plan.scale > chosen.plan.scale)) chosen = { plan, tiles };
-  }
-  if (!chosen) return undefined;
-  const { plan, tiles } = chosen;
+  const shapes = new Map(blocks.map(({ key, originId }) => {
+    const choices = blockShapes(tree, originId, "left", input.joins);
+    const wrapped = input.wrapRoots ? choices.filter((shape) => shape.cols >= 3) : [];
+    return [key, wrapped.length ? wrapped : choices];
+  }));
+  const tiles: PackTile[] = clusters.map((cluster) => ({
+    lead: cluster.lead,
+    weight: cluster.weight,
+    members: cluster.keys.map((key) => ({ key, shapes: shapes.get(key)! })),
+  }));
+  const plan = planPack(tiles, area, cells);
+  if (!plan) return undefined;
   return {
     scale: plan.scale,
     leadGap: cells.pitchX - NODE.folderW,

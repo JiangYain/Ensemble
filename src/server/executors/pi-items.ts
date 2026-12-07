@@ -145,6 +145,7 @@ export interface Totals {
   cacheWrite: number;
   total: number;
   cost: number;
+  hasOutput?: boolean;
 }
 
 export const ZERO_TOTALS: Totals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0, cost: 0 };
@@ -154,13 +155,30 @@ export function readTotals(response: Json): Totals | undefined {
   const data = asRecord(response["data"]);
   const tokens = asRecord(data?.["tokens"]);
   if (!data || !tokens) return undefined;
+  const input = num(tokens["input"]);
+  const output = num(tokens["output"]);
+  const cacheRead = num(tokens["cacheRead"]);
+  const cacheWrite = num(tokens["cacheWrite"]);
+  const total = num(tokens["total"]);
+  const cost = num(data["cost"]);
+  if (
+    input === undefined &&
+    output === undefined &&
+    cacheRead === undefined &&
+    cacheWrite === undefined &&
+    total === undefined &&
+    cost === undefined
+  ) {
+    return undefined;
+  }
   return {
-    input: num(tokens["input"]) ?? 0,
-    output: num(tokens["output"]) ?? 0,
-    cacheRead: num(tokens["cacheRead"]) ?? 0,
-    cacheWrite: num(tokens["cacheWrite"]) ?? 0,
-    total: num(tokens["total"]) ?? 0,
-    cost: num(data["cost"]) ?? 0,
+    input: input ?? 0,
+    output: output ?? 0,
+    cacheRead: cacheRead ?? 0,
+    cacheWrite: cacheWrite ?? 0,
+    total: total ?? 0,
+    cost: cost ?? 0,
+    hasOutput: output !== undefined,
   };
 }
 
@@ -176,7 +194,7 @@ export function usageSince(now: Totals, baseline: Totals, response: Json): Usage
   const delta = (key: "input" | "output" | "cacheRead" | "cacheWrite"): number => Math.max(0, now[key] - baseline[key]);
   return {
     inputTokens: delta("input") + delta("cacheRead") + delta("cacheWrite"),
-    outputTokens: delta("output"),
+    ...(now.hasOutput !== false ? { outputTokens: delta("output") } : {}),
     cachedTokens: delta("cacheRead"),
     totalTokens: Math.max(0, now.total - baseline.total),
     costUsd: Math.max(0, Math.round((now.cost - baseline.cost) * 1e6) / 1e6),

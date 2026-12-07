@@ -4,7 +4,7 @@ import { setHideIdle, setViewMode, store, type ViewMode } from "../lib/app";
 import { archiveUi, blockedText, confirmArchive } from "../lib/archive";
 import { pickArchivable } from "../lib/archivePlan";
 import type { GitEntry } from "../lib/git";
-import { refTipLines, workspaceTipLine, workspaceUnknown } from "../lib/originText";
+import { originHostLabel, refTipLines, workspaceTipLine, workspaceUnknown } from "../lib/originText";
 import { useStore } from "../lib/store";
 import { dateMinute, dateTime, pathName } from "../lib/text";
 import { useLang, useT } from "../lib/useT";
@@ -126,7 +126,8 @@ export function WorkspaceHeader({
   const filterTip = hideable > 0 ? `${filterHead}\n${t("dock.hideIdleReady")}\n${t("dock.hideIdleKept")}` : filterHead;
 
   // “归档已完成会话”：视图选项区里的一个动作（不放在 .ws-head-line 那一行：那一行只显示文字与图标，没有按钮）。
-  // 服务不报已归档个数（老服务，没有归档）就没有这个入口；“进行中”是全部 Main Agent 里在工作的会话的并集，里面没有“已完成”可言，同样不提供。
+  // 服务不报已归档个数（老服务，没有归档）就没有这个入口；“进行中”是全部 Main Agent 里在工作的会话（待命的也算）的并集，同样不提供这个批量入口；
+  // 待命的会话照样可以归档，经会话菜单、多选与来源卡的入口就行。
   // 预判只在要显示按钮时才算，规则与服务端同源（lib/archivePlan → shared/archive），点下去由服务端裁决。
   const archiveAware = useStore(store, (s) => s.archivedCount !== undefined);
   const archiveBusy = useStore(archiveUi, (s) => s.busy > 0);
@@ -137,7 +138,7 @@ export function WorkspaceHeader({
   );
   const archivable = archivePick?.changed.length ?? 0;
   const archiveDisabled = archivePick === undefined || archivable === 0 || archiveBusy;
-  // 悬停与读屏的说明：能归档时写明数量与留下的原因；不能时写明真实的原因（还有会话在工作 / 待命 / 消息未确认），没有会话可挑才是“没有已完成的”。
+  // 悬停与读屏的说明：能归档时写明数量与留下的原因；不能时写明真实的原因（还有会话在工作 / 消息未确认；待命的会话可以归档，不算原因），没有会话可挑才是“没有可以归档的”。
   const archiveTip =
     archivePick === undefined
       ? ""
@@ -157,11 +158,12 @@ export function WorkspaceHeader({
   const renderLeft = (): ReactNode => {
     if (scope.kind === "origin" && workspace) {
       const { origin } = workspace;
+      const hostName = originHostLabel(origin);
       const dir = workspace.workspace;
       const unknown = workspaceUnknown(origin);
       const contextTip = [
         workspace.hostTitle ? `${workspace.hostTitle}` : undefined,
-        t("origin.tipHead", { host: origin.hostLabel }),
+        t("origin.tipHead", { host: hostName }),
         ...refTipLines(origin, t),
         workspaceTipLine(origin, t),
         `${t("origin.started")}: ${dateTime(workspace.startedAt, lang)}`,
@@ -183,8 +185,8 @@ export function WorkspaceHeader({
             </span>
           ) : (
             <span className="ws-ctx-primary" data-tip={contextTip}>
-              <HostMark host={origin.host} size={13} fit />
-              <span className="ws-ctx-folder">{origin.kind === "user" ? t("origin.user") : origin.hostLabel}</span>
+              <HostMark host={origin.host} label={origin.hostLabel} size={13} fit />
+              <span className="ws-ctx-folder">{origin.kind === "user" ? t("origin.user") : hostName}</span>
             </span>
           )}
           {git ? (

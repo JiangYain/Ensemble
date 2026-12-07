@@ -173,7 +173,7 @@ describe("Codex adapter resuming", () => {
     const { session, controller } = await openResumed(executor, "thr-fake-7", emitted);
     try {
       expect(session.nativeRef).toMatchObject({ kind: "codex-thread", id: "thr-fake-7" });
-      expect(requests("thread/resume")[0]).toMatchObject({ threadId: "thr-fake-7", excludeTurns: true });
+      expect(requests("thread/resume")[0]).toMatchObject({ threadId: "thr-fake-7", excludeTurns: true, serviceTier: "default" });
       // 恢复的线程保留它原来的名字，不能被重命名。
       expect(requests("thread/name/set")).toHaveLength(0);
 

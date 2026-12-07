@@ -173,7 +173,7 @@ describe("实时连接与详情读取里的归档", () => {
       expect(store.get().toasts).toEqual([]);
     });
 
-    it("没读过已归档列表：快照到了不去读（按需加载，进“已归档”视图才读）", async () => {
+    it("没读过已归档列表：快照到了不去读（按需加载，设置“历史”里的列表画出来才读）", async () => {
       store.set({ archivedLoaded: false, archivedCount: 5 });
       await start();
       push({ type: "snapshot", snapshot: snapshotOf({ archivedCount: 5 }) });

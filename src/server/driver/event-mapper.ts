@@ -242,15 +242,19 @@ export class RunEventMapper {
   // ── 用量、模型、诊断 ──
 
   #onUsage(payload: Record<string, unknown>): ExecutorDraft[] {
+    const input = num(payload["inputTokens"]);
+    const output = num(payload["outputTokens"]);
+    const cached = num(payload["cachedReadTokens"]);
     const reasoning = num(payload["thoughtTokens"]);
+    const total = num(payload["totalTokens"]);
     const usage: Usage = {
-      inputTokens: num(payload["inputTokens"]) ?? 0,
-      outputTokens: num(payload["outputTokens"]) ?? 0,
-      cachedTokens: num(payload["cachedReadTokens"]) ?? 0,
+      ...(input !== undefined ? { inputTokens: input } : {}),
+      ...(output !== undefined ? { outputTokens: output } : {}),
+      ...(cached !== undefined ? { cachedTokens: cached } : {}),
       ...(reasoning !== undefined && reasoning > 0 ? { reasoningTokens: reasoning } : {}),
-      totalTokens: num(payload["totalTokens"]) ?? 0,
+      ...(total !== undefined ? { totalTokens: total } : {}),
     };
-    return [this.#draft("usage.updated", { usage })];
+    return Object.keys(usage).length > 0 ? [this.#draft("usage.updated", { usage })] : [];
   }
 
   #onModel(payload: Record<string, unknown>): ExecutorDraft[] {

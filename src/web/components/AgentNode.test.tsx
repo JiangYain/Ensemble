@@ -68,6 +68,17 @@ describe("会话卡片的头部与正文图标", () => {
     }
   });
 
+  it("only shows confirmed Fast beside the model and keeps it out of the two body lines", () => {
+    const meta = { harness: "codex", requestedFast: true, effort: "high" } as const;
+    const badge = ".a-room > .a-effort";
+    expect(render(meta).querySelector(badge)).toBeNull();
+    expect(render({ ...meta, fast: false }).querySelector(badge)).toBeNull();
+    const node = render({ ...meta, fast: true });
+    expect(node.querySelector(badge)?.textContent).toBe("Fast");
+    expect(node.querySelector(".a-row .model-slot")?.getAttribute("data-tip")).toContain("Fast");
+    expect(node.querySelector(".a-inset")?.textContent).not.toContain("Fast");
+  });
+
   it("模型名与档位只在头部：正文不再有第二份，只剩标题与最近动作两行", () => {
     const node = render({ model: { resolved: "claude-sonnet-5.5", label: "Claude Sonnet 5.5" }, effort: "xhigh" });
     const body = node.querySelector(".a-inset")!;
@@ -79,26 +90,29 @@ describe("会话卡片的头部与正文图标", () => {
     expect(body.textContent).not.toContain("xhigh");
   });
 
-  it("六个执行端各用自己的标：头部最左就是那一枚（12px、无抓手），名字照执行端写；没有官方标的画中性烧瓶", () => {
+  it("七个执行端的图标使用各自的光学尺寸，13px 的格子共用；执行端名只读一次", () => {
     // 每次渲染复用同一个 DOM 节点：必须渲染一次就检查一次，不能先渲染完再统一看。
     const headOf = (harness: string): Element => {
       const node = render({ harness: harness as SessionMeta["harness"] });
       expect(node.querySelector(".node-grip")).toBeNull();
       return node.querySelector(".a-head")!;
     };
-    for (const [harness, name] of [["cursor", "Cursor"], ["codex", "Codex"], ["pi", "Pi"], ["claude", "Claude Code"], ["opencode", "OpenCode"], ["dsh", "DSH"]] as const) {
+    for (const [harness, name] of [["cursor", "Cursor"], ["codex", "Codex"], ["pi", "Pi"], ["claude", "Claude Code"], ["opencode", "OpenCode"], ["dsh", "DSH"], ["agy", "Antigravity CLI"]] as const) {
       const head = headOf(harness);
-      const mark = head.querySelector<HTMLImageElement>(".a-mark > img")!;
-      expect(mark.getAttribute("data-harness"), harness).toBe(harness);
-      expect([mark.getAttribute("width"), mark.getAttribute("height")], harness).toEqual(["12", "12"]);
-      expect(mark.getAttribute("aria-hidden")).toBe("true");
+      const slot = head.querySelector<HTMLElement>(".a-mark > .harness-glyph")!;
+      expect(slot.dataset.harness, harness).toBe(harness);
+      expect([slot.style.width, slot.style.height], harness).toEqual(["13px", "13px"]);
+      expect(slot.parentElement?.getAttribute("aria-hidden")).toBe("true");
+      expect(slot.querySelector("img")?.getAttribute("alt")).toBe("");
+      // Pi 的 SVG 有内置留白，图片框必须允许比格子大。实际可见边界由浏览器截图验证。
+      if (harness === "pi") expect(Number(slot.querySelector("img")?.getAttribute("width"))).toBeGreaterThan(13);
       expect(head.querySelector(".o-label")?.textContent, harness).toBe(name);
     }
     // 模拟端没有官方标，没见过的执行端更没有：都是同一枚中性烧瓶，名字照写（没有名字的原样写 id），不借别家的标。
     for (const [harness, name] of [["fixture", "模拟执行端"], ["mystery", "mystery"]] as const) {
       const head = headOf(harness);
-      expect(head.querySelector(".a-mark > img"), harness).toBeNull();
-      expect(head.querySelector(".a-mark > svg")?.getAttribute("viewBox"), harness).toBe("0 0 24 24");
+      expect(head.querySelector(".a-mark img"), harness).toBeNull();
+      expect(head.querySelector(".a-mark .harness-glyph > svg")?.getAttribute("viewBox"), harness).toBe("0 0 24 24");
       expect(head.querySelector(".o-label")?.textContent, harness).toBe(name);
     }
   });
@@ -139,8 +153,8 @@ describe("会话卡片的头部与正文图标", () => {
     expect(slot.querySelector(".model-mark")?.getAttribute("data-family")).toBe("openai");
     expect(slot.hasAttribute("data-placeholder")).toBe(false);
     // 执行端图标不在正文里，也没有方格那一层（它的框线、底色、虚线只属于执行端卡片那类场景）。
-    expect(node.querySelector(".harness-glyph, .harness-tile, .a-row img")).toBeNull();
-    // 头像紧挨着文字块，模型名由第二行的文字说出。
+    expect(row.querySelector(".harness-glyph, .harness-tile, img")).toBeNull();
+    // 头像紧挨着两行文字，完整模型名在头部及头像提示中。
     expect(row.querySelector(".a-text")?.previousElementSibling).toBe(slot);
   });
 
@@ -167,11 +181,13 @@ describe("会话卡片的头部与正文图标", () => {
     expect((slot as HTMLElement).style.width).toBe("24px");
     expect(slot.querySelector("svg.model-glyph")).not.toBeNull();
     expect(unknown.querySelector(".a-head .a-model-name")?.textContent).toBe("Some Unknown 7B");
+    expect(unknown.querySelector(".a-model-name")?.hasAttribute("data-localized")).toBe(false);
 
     const none = render({ model: undefined });
     expect(none.querySelector(".a-row .model-mark")).toBeNull();
     expect(none.querySelector(".a-row .model-slot")?.getAttribute("data-placeholder")).toBe("unknown");
     expect(none.querySelector(".a-head .a-model-name")?.textContent).toBe("默认模型");
+    expect(none.querySelector(".a-model-name")?.hasAttribute("data-localized")).toBe(true);
   });
 
   it("模拟执行端的模型是假的：头部写“模拟执行”，头像画烧瓶，不画家族标；头部仍写真实的执行端", () => {
@@ -179,6 +195,7 @@ describe("会话卡片的头部与正文图标", () => {
     const slot = node.querySelector(".model-slot")!;
     expect(slot.getAttribute("data-placeholder")).toBe("simulated");
     expect(node.querySelector(".a-head .a-model-name")?.textContent).toBe("模拟执行");
+    expect(node.querySelector(".a-model-name")?.hasAttribute("data-localized")).toBe(true);
     // 头部的名字与正文的头像说同一句话：这是模拟，不是真实 Harness 的运行记录。
     expect(node.querySelector(".a-head .a-model-name")?.getAttribute("data-tip")).toContain("并非真实 Harness 的运行记录");
     expect(slot.getAttribute("data-tip")).toBe(node.querySelector(".a-head .a-model-name")?.getAttribute("data-tip"));
@@ -205,6 +222,9 @@ describe("会话卡片的头部与正文图标", () => {
 
     // 不翻译成「极高」：与聚焦页头部、模型选择里的英文档位同一写法。
     expect(badge.textContent).toBe("xhigh");
+    // 底面承载提示；内层只画同一份文字，使字形可单独对齐，也不会重复读出档位。
+    expect(badge.firstElementChild?.textContent).toBe(badge.textContent);
+    expect(badge.firstElementChild?.hasAttribute("aria-hidden")).toBe(false);
     expect(badge.textContent).not.toBe("极高");
     // 次级信息：提示仍是界面语言，说明它是什么。
     expect(badge.getAttribute("data-tip")).toBe("推理强度");
@@ -234,6 +254,12 @@ describe("会话卡片的头部与正文图标", () => {
     expect(model.querySelector(".a-effort")).toBeNull();
     expect(model.children).toHaveLength(1);
     expect(node.textContent).not.toContain("Claude Fixture");
+  });
+
+  it("头像的汉字排印标记随标题首字更新，可在英文界面显示混排标题", () => {
+    setLang("en");
+    expect(render({ title: "精简 AGENTS.md" }).querySelector(".a-row")?.hasAttribute("data-han-title")).toBe(true);
+    expect(render({ title: "Review AGENTS.md" }).querySelector(".a-row")?.hasAttribute("data-han-title")).toBe(false);
   });
 
   it("正文两行的顺序：标题与状态 → 最近动作；头像在文字块左边", () => {
@@ -290,7 +316,7 @@ describe("会话卡片的头部与正文图标", () => {
     const css = sceneCss();
     expect(declared(ruleBody(css, ".a-head .a-model::before"))["content"]).toBe("none");
     expect(declared(ruleBody(css, ".a-model::before"))["content"]).toBe('"/"');
-    // 头部的模型与档位是同一个整体：名字可收缩（省略），档位不收缩；名字 14 高，与徽标同高。
+    // 14px 是文字行高的回退值。实际墨迹、徽标底面与菜单的几何关系在 Chrome 检查。
     expect(declared(ruleBody(css, ".a-model-name"))["line-height"]).toBe("14px");
     expect(declared(ruleBody(css, ".a-effort"))["line-height"]).toBe("14px");
     const source = readFileSync("src/web/components/AgentNode.tsx", "utf8");
@@ -311,7 +337,7 @@ describe("会话卡片的头部与正文图标", () => {
     const body = cardHeight - 2 - headHeight;
     const block = 16 + 4 + 16;
     expect([cardHeight, headHeight, body, block, (body - block) / 2]).toEqual([112, 42, 68, 36, 16]);
-    // 正文整块居中，头像与文字块在同一条中线上：24 的头像上下各比 36 的文字块短 6。
+    // 这里只核对格子和文字块的排版规格；不同文字下头像的可见墨迹中心在 Chrome 复测。
     expect(declared(ruleBody(css, ".a-inset"))["justify-content"]).toBe("center");
     expect(declared(ruleBody(css, ".a-row"))["align-items"]).toBe("center");
     const node = render({});

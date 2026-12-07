@@ -7,6 +7,19 @@ import type { TFunction } from "./i18n";
  */
 
 /**
+ * 老桥（尚未认出 antigravity-client）或老服务降级落盘的历史记录里，host 记为 "unknown"，
+ * hostLabel 可能是协议客户端名 "antigravity-client" 或展示名 "Antigravity"；统一还原成 "antigravity" 与 "Antigravity"。
+ */
+export function resolveOriginHost(host: OriginSummary["host"], label?: string): OriginSummary["host"] {
+  if (host === "unknown" && label !== undefined && /antigravity|\bagy\b/i.test(label.trim())) return "antigravity";
+  return host;
+}
+
+export function originHostLabel(origin: Pick<OriginSummary, "host" | "hostLabel">): string {
+  return resolveOriginHost(origin.host, origin.hostLabel) === "antigravity" ? "Antigravity" : origin.hostLabel;
+}
+
+/**
  * 会话标识是不是 Agent 自报的：宿主没有交出标识时（例如 Cursor IDE），Agent 通过工具参数 `conversationId` 报上来。
  * Ensemble 无法核对，所以凡是写出这个标识的地方都要同时说明。
  */

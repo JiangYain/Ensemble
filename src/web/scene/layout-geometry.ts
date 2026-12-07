@@ -67,7 +67,7 @@ export const FIT_FLOOR = 0.72;
  * 保持缩放取景（`holdScale`）时容许内容比取景区域大这么一点（1.5%）：Overview 把取景区域量化到 16px，
  * 差出来的那几个像素落在四周的留白里，不该因此把“保持的缩放”少掉一个百分点。
  */
-const HOLD_SLACK = 0.985;
+export const HOLD_SLACK = 0.985;
 
 export interface Area {
   w: number;

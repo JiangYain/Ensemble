@@ -6,7 +6,7 @@
  *  - 深色实底（Primary / Danger：白字）字重减一档，抵消光渗；浅底深字（Secondary / Ghost）保持 500。
  *    注意字重的上限：中文字体（微软雅黑 UI 等）只有 400 / 700 两档，CSS 里 >500 会一步跳到粗体，所以浅底深字不能“加一档”到 520+；
  *  - 直角：全站没有圆角（没有 border-radius、corner-shape，也没有圆形的点；小标记一律是方块，线端是方头）。
- *    例外只有第三方品牌标 / 模型标（marks/ 下的 SVG）、曲率本身就是图形的几枚图标，和尚未重画的 public/favicon.svg；用量环已经是方环，不在其中；
+ *    例外只有第三方品牌标 / 模型标（marks/ 下的 SVG）、曲率本身就是图形的几枚图标、尚未重画的 public/favicon.svg 和聚焦页右栏的圆形用量环；
  *    守卫在 lib/corner-system.test.ts（例外都登记在里面：BRAND_SVG_DIR、CURVED_ICONS、KEPT）：出现任何非 0 的圆角声明、圆角 token 或圆端线帽，测试就会红；
  *  - 操作层级：Primary 实心 → Secondary 微表面 → Quiet 透明 → Danger 红色微表面/实心。
  */
@@ -127,13 +127,6 @@
   gap: 12px;
   color: var(--text-3);
   font-size: 13px;
-}
-
-/* 启动页的转动标记是 18×18：框内 16，带子 8，行程 8 格，几何与 ui.tsx 里 Spinner 对 size = 18 算出来的一致（那里写在行内，这个元素没有走 Spinner）。 */
-.boot .spinner {
-  --spin-band: 8px;
-  --spin-n: 9;
-  color: var(--teal);
 }
 
 .boot--offline {
@@ -528,37 +521,53 @@ html[lang="zh-CN"] .chip {
 
 /* ───────────────────────── 状态点、转动标记、进度 ───────────────────────── */
 
-/*
- * 转动标记：不转圈，没有圆弧。一个空心方块（1px 的框，字色），框里一道占半个框高的带子，在框里一格一格上下推移；
- * 与设置窗口的“检测中”（sidebar.css 的 .status-pip[data-status="checking"]）是同一套画法：同一圈 1px 线、同一道占半框的带子、
- * 同样每格 1px、每格 0.3s，来回时两端各停两拍。大小由 ui.tsx 里 Spinner 的 size 决定，几何跟着 size 走（行内写入）：
- *   --spin-band  带子的高：框内高度（size − 2）的一半，向下取整；
- *   --spin-n     带子能停的位置数 = 行程 + 1（行程 = 框内高度 − 带子高；每格 1px，所以每一帧都落在整像素上，线不发虚）。
- * 缺省值是 size = 12 的一组（框内 10、带子 5、行程 5 → 6 个位置）。
- * 带子画在 background 上，不另起元素；起笔在下半格，也就是静止时的样子：base.css 在“减少动态效果”下把所有动画压成一次 0.001ms，
- * 结束后回到这里写的起笔位置，停在半满的方块上，不动也读得出“进行中”，不必另写一套。只动 background-position（只重绘，不排版）。
- */
+/* 方点球按这里的字色落墨，点的深浅由投影深度决定。 */
 .spinner {
-  display: inline-block;
+  display: block;
   flex: none;
   color: var(--teal);
-  background-image: linear-gradient(currentColor, currentColor);
-  background-repeat: no-repeat;
-  background-size: calc(100% - 2px) var(--spin-band, 5px);
-  background-position: 1px calc(100% - 1px);
-  box-shadow: inset 0 0 0 1px currentColor;
-  animation: spinner-wait calc(var(--spin-n, 6) * 0.3s) steps(var(--spin-n, 6), jump-none) infinite alternate;
 }
 
-@keyframes spinner-wait {
-  to {
-    background-position: 1px 1px;
+/* 16px 画布的透明边缘跨出 14px 的计划标记栏，勾选框与各行文字仍共用原来的列。 */
+.plan-mark > .spinner {
+  margin: -1px;
+}
+
+/* 操作按钮使用自身字色，使方点在朱砂底与禁用底色上都清楚可见。 */
+.btn .spinner,
+.composer-stop .spinner {
+  color: inherit;
+}
+
+/* 贴齐首行字墨的中线。中断按钮的单行字距基线更近，单独上提。 */
+.boot .spinner {
+  position: relative;
+  top: -1px;
+}
+
+.q-answer-btn .spinner {
+  position: relative;
+  top: -0.5px;
+}
+
+.composer-stop .spinner {
+  position: relative;
+  top: -1.25px;
+}
+
+/* 高像素密度下补半个 CSS 像素，DPR 2 时正好落在下一个物理像素。 */
+@media (min-resolution: 2dppx) {
+  .boot .spinner,
+  .composer-stop .spinner {
+    translate: 0 0.5px;
   }
 }
 
-/* 按钮里的转动标记跟随按钮的字色：框与带子都用字色本身（不沿用 .spinner 的朱砂：朱砂画在红色按钮上会和底色融在一起）。 */
-.btn .spinner {
-  color: inherit;
+@container composer (max-width: 340px) {
+  .composer-stop .spinner {
+    top: 0;
+    translate: none;
+  }
 }
 
 /* 状态点是方块：实心 = 在场 / 已有结果，空心 = 尚未开工或已脱离执行端（见下）；大小由 ui.tsx 的 StatusDot 行内写入。 */

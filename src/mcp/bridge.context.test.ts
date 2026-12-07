@@ -1,14 +1,15 @@
 import { tmpdir } from "node:os";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { LIMITS } from "@shared/constants";
+import { EnsembleError } from "../server/errors";
 import { ManualExecutor, until } from "../server/testing";
 import { explainError } from "./bridge";
 import { closeTestBridges, connectTestBridge, simulateOlderService, startTestService } from "./bridge.fixtures";
 import { ServiceError } from "./client";
 
 /**
- * 会话引用（`delegate` 的 `context` 里的 `session` 条目）在 MCP 这一层：工具说明怎么教主模型、回执写什么、
- * 错误给什么下一步、以及新桥遇到老服务时的样子。条目怎么展开、取不到时怎么说（服务端）在 context-refs.test.ts、context-refs.reject.test.ts（取不到、拒绝与额度）、context-refs.merge.test.ts 与 manager.context-refs.test.ts，
+ * 会话引用（`delegate` 的 `context` 里的 `session` 条目）在 MCP 这一层：工具说明怎么教主模型、回执写什么（含上游没结束时标明“部分产出”）、
+ * 错误给什么下一步、以及新桥遇到老服务时的样子（含还在用 `context_session_active` 拒绝进行中会话的更早版本）。条目怎么展开、取不到时怎么说（服务端）在 context-refs.test.ts、context-refs.reject.test.ts（取不到、拒绝与额度）、context-refs.merge.test.ts 与 manager.context-refs.test.ts，
  * 回执文字的逐行规则在 format-context.test.ts。这里用真服务（临时状态目录、假执行端）与进程内的 MCP 客户端，从不碰真实数据。
  */
 
@@ -32,6 +33,11 @@ type Harness = Awaited<ReturnType<typeof setup>>;
 
 const ANSWER = "Parser fixed.\nAll tests pass.";
 const TITLE = "Fix the parser";
+
+/** 桥遇到还在用 `context_session_active` 拒绝引用进行中会话的旧服务时，加在服务端消息后的说明（见 explain-error.ts）。 */
+const OLDER_SERVICE_NOTE =
+  "The running Ensemble service is probably older than this plugin: the current version can hand over what a session that has not finished has recorded so far, but that service refuses to. ";
+const RESTART_NOTE = ", or ask the user to restart the Ensemble service so it runs the current version.";
 
 /** 经 MCP 派发一个上游会话（还在运行）。 */
 async function runningUpstream(h: Harness): Promise<{ sessionId: string; runId: string }> {
@@ -65,14 +71,18 @@ const downstream = (context: unknown[], extra: Record<string, unknown> = {}): Re
 });
 
 describe("工具说明怎么教主模型", () => {
-  it("delegate 的说明与 context 参数：直接引用上游，别读了再转述；上游不能还在运行；数字取自常量", async () => {
+  it("delegate 的说明与 context 参数：直接引用上游，别读了再转述；上游没结束也可以引用（交的是已记录的部分）；数字取自常量", async () => {
     const { client } = await setup();
     const { tools } = await client.listTools();
     const delegate = tools.find((tool) => tool.name === "delegate")!;
 
     expect(delegate.description).toContain("put `{ kind: \"session\", sessionId }` in `context` instead of reading its output and retelling it");
     expect(delegate.description).toContain("copies that session's real final answer from its own record into the new session's prompt, verbatim");
-    expect(delegate.description).toContain("The referenced session must not be running; the reply says exactly what was taken.");
+    expect(delegate.description).toContain(
+      "The referenced session may be unfinished (starting, queued or running): you then get what it has recorded so far, marked as partial and frozen at that moment, not a final result. " +
+        "The reply says exactly what was taken.",
+    );
+    expect(delegate.description).not.toContain("must not be running");
 
     const properties = delegate.inputSchema.properties as Record<string, { description?: string }>;
     expect(properties["context"]?.description).toContain("`session` references that hand over another session's output without you retelling it");
@@ -83,14 +93,19 @@ describe("工具说明怎么教主模型", () => {
     const schema = JSON.stringify(properties["context"]);
     expect(schema).toContain('"sessionId"');
     expect(schema).toContain('"result","files","error"');
+    // sessionId 的说明也不再说“不能在进行”：没结束的会话交的是已记录的部分。
+    expect(schema).toContain("It may be unfinished (starting, queued or running): you then get what it has recorded so far, marked as partial and frozen at that moment, not its final result.");
+    expect(schema).not.toContain("must not be");
   });
 
-  it("服务级说明里也有这一条（每个会话开头都会读到），并说明 follows 仍决定连线", async () => {
+  it("服务级说明里也有这一条（每个会话开头都会读到），并说明没结束的上游交的是部分、follows 仍决定连线", async () => {
     const { client } = await setup();
 
     const instructions = client.getInstructions() ?? "";
     expect(instructions).toContain("put `{ kind: \"session\", sessionId }` in `delegate`'s `context`");
     expect(instructions).toContain("instead of reading it and retelling it");
+    expect(instructions).toContain("If the referenced session has not finished, you get only what it had recorded by then, marked as partial; `wait` for it first when you need its conclusion.");
+    expect(instructions).not.toContain("must not be running");
     expect(instructions).toContain("`follows` still decides how the panel draws the connection");
   });
 
@@ -162,21 +177,53 @@ describe("delegate：引用一个已结束的会话", () => {
   });
 });
 
-describe("delegate：不能引用的会话，拒绝时给出下一步", () => {
-  it("上游还在运行：点名 id 与阶段，让主模型去 wait 它，而不是立刻重试；什么都没有创建", async () => {
+describe("delegate：引用一个还没结束的会话", () => {
+  const PARTIAL = "Parser fixed, now running the te";
+
+  it("不再拒绝：回执写明当时的阶段与“部分产出”，结构化结果带 inProgress；下游的提示里是上游已写下的半截并写明仍在进行", async () => {
     const h = await setup();
     const upstream = await runningUpstream(h);
+    const session = h.executor.sessions.find((candidate) => candidate.input.meta.id === upstream.sessionId);
+    if (!session) throw new Error("no executor session for the upstream");
+    session.emit({ kind: "assistant.delta", data: { itemId: "m1", text: PARTIAL }, runId: upstream.runId });
 
-    const result = await h.call("delegate", downstream([{ kind: "session", sessionId: upstream.sessionId }]));
+    const result = await h.call<{ sessionId: string; contextRefs: unknown[] }>("delegate", downstream([{ kind: "session", sessionId: upstream.sessionId }]));
 
-    expect(result.isError).toBe(true);
-    expect(result.text).toBe(
-      `Session ${upstream.sessionId} (running) is still in progress, so its output is not final and cannot be handed over yet. Wait for it to finish, then delegate again. ` +
-        `Call \`wait\` with \`sessionIds\` ["${upstream.sessionId}"] until it has finished, then call \`delegate\` again with the same \`context\`.`,
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain("    context from a session, copied verbatim from its own record into the new session's prompt:");
+    expect(result.text).toContain(
+      `      ${upstream.sessionId} “${TITLE}” (pi; running when read, not finished: partial output): ` +
+        `result: last message, not marked final, ${PARTIAL.length} chars, run 1 of 1 (not finished: partial)`,
     );
-    expect(h.service.hub.allSummaries()).toHaveLength(1);
+    expect(result.data?.["contextRefs"]).toHaveLength(1);
+    expect(result.data?.["contextRefs"][0]).toMatchObject({
+      sessionId: upstream.sessionId,
+      phase: "running",
+      runCount: 1,
+      result: { found: true, label: "unlabeled", runIndex: 1, chars: PARTIAL.length, sentChars: PARTIAL.length, inProgress: true },
+    });
+
+    const prompt = h.service.hub.state(result.data?.["sessionId"] as string)?.meta.task.prompt ?? "";
+    expect(prompt).toContain('In progress: this session had not finished when it was sampled (phase "running").');
+    expect(prompt).toContain(`\`\`\`text\n${PARTIAL}\n\`\`\``);
+    // 引用的是已记录的部分，不改变上游：它仍在运行。
+    expect(h.service.hub.summary(upstream.sessionId)?.phase).toBe("running");
   });
 
+  it("已结束的上游回执照旧：不带“not finished”，也没有 inProgress", async () => {
+    const h = await setup();
+    const upstream = await finishedUpstream(h);
+
+    const result = await h.call<{ contextRefs: Record<string, unknown>[] }>("delegate", downstream([{ kind: "session", sessionId: upstream.sessionId }]));
+
+    expect(result.isError).toBe(false);
+    expect(result.text).not.toContain("not finished");
+    expect(result.data?.["contextRefs"][0]).toMatchObject({ phase: "done", result: { found: true, label: "final" } });
+    expect(result.data?.["contextRefs"][0]?.["result"]).not.toHaveProperty("inProgress");
+  });
+});
+
+describe("delegate：不能引用的会话，拒绝时给出下一步", () => {
   it("引用不存在的会话：点名 id，出路是 status 查有效的 id 再改正或去掉这一项", async () => {
     const h = await setup();
 
@@ -237,6 +284,31 @@ describe("新桥遇到老服务", () => {
     expect(h.service.hub.allSummaries()).toHaveLength(1);
     expect(h.service.hub.state(result.data?.["sessionId"] as string)?.meta.task.context).toEqual([{ kind: "text", title: "Background", text: "plain" }]);
   });
+
+  it("服务认得 session 条目、却仍用 409 context_session_active 拒绝引用进行中的会话（更早的版本）：桥写明服务比插件旧，给出 wait 与重启服务两条出路", async () => {
+    const h = await setup();
+    const upstream = await runningUpstream(h);
+    // 模拟还没重启的旧服务：它公布了 `context-session-ref`（所以桥放行），却会拒绝引用进行中的会话；当前的服务不会再这样回。
+    const refusal = vi.spyOn(h.service.manager, "delegate").mockRejectedValueOnce(
+      new EnsembleError(
+        "context_session_active",
+        `Session ${upstream.sessionId} (running) is still in progress, so its output is not final and cannot be handed over yet. Wait for it to finish, then delegate again.`,
+        { via: "context", sessions: [{ sessionId: upstream.sessionId, phase: "running" }] },
+      ),
+    );
+
+    const result = await h.call("delegate", downstream([{ kind: "session", sessionId: upstream.sessionId }]));
+
+    expect(refusal).toHaveBeenCalledTimes(1);
+    expect(result.isError).toBe(true);
+    expect(result.text).toBe(
+      `Session ${upstream.sessionId} (running) is still in progress, so its output is not final and cannot be handed over yet. Wait for it to finish, then delegate again. ` +
+        `${OLDER_SERVICE_NOTE}Either call \`wait\` with \`sessionIds\` ["${upstream.sessionId}"] until it has finished and then call \`delegate\` again with the same \`context\`${RESTART_NOTE}`,
+    );
+    // 什么都没有创建：只有上游自己。
+    expect(h.service.hub.allSummaries()).toHaveLength(1);
+    refusal.mockRestore();
+  });
 });
 
 describe("explainError：会话引用的几种拒绝", () => {
@@ -250,7 +322,7 @@ describe("explainError：会话引用的几种拒绝", () => {
     expect(explainError(elsewhere)).toBe("Session ses_x does not exist. Call `status` to list valid session ids.");
   });
 
-  it("context_session_active：一个会话说 “it has”，多个说 “they have”，都带着 sessionIds 的 JSON；没有明细时不写 sessionIds", () => {
+  it("context_session_active（当前服务不再这样回，只有还没重启的旧服务会）：说明服务比插件旧，两条出路——wait 之后重发，或请用户重启服务；一个会话说 “it has”，多个说 “they have”，带着 sessionIds 的 JSON；没有明细时不写 sessionIds", () => {
     const one = new ServiceError("context_session_active", "Session ses_a (running) is still in progress.", 409, { via: "context", sessions: [{ sessionId: "ses_a", phase: "running" }] });
     const two = new ServiceError("context_session_active", "Sessions ses_a (running), ses_b (queued) are still in progress.", 409, {
       via: "context",
@@ -261,11 +333,15 @@ describe("explainError：会话引用的几种拒绝", () => {
     });
     const bare = new ServiceError("context_session_active", "Sessions are still in progress.", 409);
 
-    expect(explainError(one)).toBe('Session ses_a (running) is still in progress. Call `wait` with `sessionIds` ["ses_a"] until it has finished, then call `delegate` again with the same `context`.');
-    expect(explainError(two)).toBe(
-      'Sessions ses_a (running), ses_b (queued) are still in progress. Call `wait` with `sessionIds` ["ses_a","ses_b"] until they have finished, then call `delegate` again with the same `context`.',
+    expect(explainError(one)).toBe(
+      `Session ses_a (running) is still in progress. ${OLDER_SERVICE_NOTE}Either call \`wait\` with \`sessionIds\` ["ses_a"] until it has finished and then call \`delegate\` again with the same \`context\`${RESTART_NOTE}`,
     );
-    expect(explainError(bare)).toBe("Sessions are still in progress. Call `wait` until they have finished, then call `delegate` again with the same `context`.");
+    expect(explainError(two)).toBe(
+      `Sessions ses_a (running), ses_b (queued) are still in progress. ${OLDER_SERVICE_NOTE}Either call \`wait\` with \`sessionIds\` ["ses_a","ses_b"] until they have finished and then call \`delegate\` again with the same \`context\`${RESTART_NOTE}`,
+    );
+    expect(explainError(bare)).toBe(
+      `Sessions are still in progress. ${OLDER_SERVICE_NOTE}Either call \`wait\` until they have finished and then call \`delegate\` again with the same \`context\`${RESTART_NOTE}`,
+    );
   });
 
   it("context_too_large：服务端的说明已经写明各部分的大小和怎么改小，原样给出，不再叠加别的话", () => {

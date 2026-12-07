@@ -97,8 +97,7 @@
   line-height: 1.3;
 }
 
-.head-activity > svg,
-.head-activity > .spinner {
+.head-activity > svg {
   flex: none;
 }
 
@@ -154,6 +153,7 @@
   gap: 10px;
 }
 
+/* 记录区和输入区共用会话外框，输入区顶部单独画分隔线。 */
 .focus-main {
   position: relative;
   display: flex;
@@ -161,8 +161,14 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+  border: 1px solid var(--line);
   background: var(--bg-raise);
-  box-shadow: 0 0 0 1px var(--line);
+}
+
+/* 加载记录时也把输入区留在面板底部。 */
+.focus-main > .skeleton {
+  flex: 1;
+  min-height: 0;
 }
 
 .focus[data-mode="narrow"] .focus-head {
@@ -277,4 +283,30 @@
   line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* ───────────────────────── 极矮窗口 ───────────────────────── */
+
+/*
+ * 窗口高度不超过 460px（宿主的浏览器侧栏被压扁、手机横屏）：页头（约 170px）、窄屏标签栏（约 50px）与输入框（约 110–135px）一起占满高度，
+ * 时间线的高度被挤到 0，里面的“回到最新”被 .focus-main 裁掉，点不到。这里收紧外围的上下空白，把高度还给对话区：
+ *   - 页头只留“返回、来源、操作”一行与标题一行：执行端大图标、模型与档位标签、状态副标题收起（模型、档位与状态仍在信息与概览面板里，失败信息在时间线上方的失败提示条里）；
+ *   - 标签栏与聚焦页主体的上方留白、输入框的下内边距与输入区最小高度各收一档；
+ *   - 聚焦页底部留白 12px（与窄屏一致；有浮动连接状态时留出 56px）。
+ * 选择器多带一层 `.app .focus[data-mode]`：editorial.css 里同一批元素的版式规则（.focus[data-mode="narrow"] .focus-head 等）排在本文件之后，权重要高过它们才压得住。
+ * 即使这样收紧后时间线仍矮于 96px，Timeline.tsx 会把“回到最新”收进工具条那一行（.timeline 至少保留这一行的 36px），任何窗口高度下都点得到。
+ */
+@media (max-height: 460px) {
+  .app .focus { bottom: 12px; }
+  .app .focus[data-mode] .focus-head { padding-top: 8px; padding-bottom: 6px; }
+  .app .focus[data-mode] .head-top { margin-bottom: 8px; }
+  .app .focus[data-mode] .head-main > .harness-tile,
+  .app .focus[data-mode] .head-main > .harness-glyph,
+  .app .focus[data-mode] .head-chips,
+  .app .focus[data-mode] .head-activity { display: none; }
+  .app .focus[data-mode] .tabs { margin-top: 6px; }
+  .app .focus[data-mode] .tabs button { height: 32px; }
+  .app .focus[data-mode] .focus-body { padding-top: 8px; }
+  .app .focus[data-mode] .focus-main .composer { padding-bottom: 8px; }
+  .app .focus[data-mode] .focus-main .composer-box textarea { min-height: 38px; padding-top: 8px; }
 }

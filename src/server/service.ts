@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, open, readFile, rm } from "node:fs/promises";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULT_PORT, ENV, LIMITS, PROTOCOL_VERSION, SERVICE_FEATURES } from "@shared/constants";
@@ -32,11 +32,16 @@ import { concurrencyFromEnv, UNLIMITED_RUNS } from "./run-slots";
 import { SettingsStore } from "./settings";
 import { AttentionSupervisor, type SupervisorOptions } from "./supervisor";
 import { FileEventStore } from "./store";
+import { localUpdates } from "./update-installs";
+import { ReleaseUpdates, type UpdatePorts } from "./updates";
 
 declare const __ENSEMBLE_VERSION__: string | undefined;
 
 export function appVersion(): string {
-  return typeof __ENSEMBLE_VERSION__ === "string" ? __ENSEMBLE_VERSION__ : "0.0.0-dev";
+  if (typeof __ENSEMBLE_VERSION__ === "string") return __ENSEMBLE_VERSION__;
+  // tsx 直接运行源码时没有编译常量，版本取自当前项目清单。
+  const manifest = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
+  return manifest.version;
 }
 
 /**
@@ -73,6 +78,7 @@ export interface StartServiceOptions {
   port?: number;
   dev?: boolean;
   executors?: Executor[];
+  updatePorts?: UpdatePorts;
   env?: NodeJS.ProcessEnv;
   log?: Logger;
   /** null 表示不托管网页（测试）。默认自动定位 dist/web。 */
@@ -201,6 +207,7 @@ export async function startService(options: StartServiceOptions): Promise<Runnin
     const startedAt = isoNow();
     const token = randomBytes(24).toString("base64url");
     const version = appVersion();
+    const updates = new ReleaseUpdates(version, options.updatePorts ?? localUpdates({ version, runtimeDir: paths.runtime, env }));
 
     const store = new FileEventStore(paths.sessions, log);
     // 历史会话怎样载入：默认 lazy（只读各会话的摘要快照，已结束的会话作为“冷会话”按需再读）；
@@ -223,7 +230,7 @@ export async function startService(options: StartServiceOptions): Promise<Runnin
     });
 
     const settings = await SettingsStore.open(paths.settings, log);
-    const executors = options.executors ?? createExecutors({ env, paths, log });
+    const executors = options.executors ?? createExecutors({ env, paths, log, readCodexConfigOverrides: () => settings.codexConfigOverrides() });
     const registry = new ExecutorRegistry(executors, log, { policy: settings });
     // 用户改了开放哪些模型：立即把带着新名单的执行端信息推给所有页面。
     settings.onChange((harness) => registry.policyChanged(harness));
@@ -274,6 +281,7 @@ export async function startService(options: StartServiceOptions): Promise<Runnin
       settings,
       concurrency,
       retention,
+      updates,
       git: options.git ?? createGitInspector(),
       log,
       token,
@@ -322,7 +330,7 @@ export async function startService(options: StartServiceOptions): Promise<Runnin
     const idleTimer =
       idleExitMs > 0
         ? setInterval(() => {
-            const busy = manager.hasActiveWork() || broadcaster.clientCount() > 0;
+            const busy = manager.hasActiveWork() || updates.busy || broadcaster.clientCount() > 0;
             if (busy) {
               lastActivity = Date.now();
               return;
@@ -337,6 +345,7 @@ export async function startService(options: StartServiceOptions): Promise<Runnin
         log.info("service stopping", { reason });
         if (idleTimer) clearInterval(idleTimer);
         supervisor.stop();
+        await updates.finish();
         // 先让两个后台清扫收尾（等正在进行的一轮结束），再收尾会话：免得退出时留下写到一半的快照或归档标记。
         await retention.stop();
         await hub.stopSweeper();

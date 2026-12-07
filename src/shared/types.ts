@@ -19,7 +19,7 @@ export type NoticeId = string;
 
 // ───────────────────────── 执行端 ─────────────────────────
 
-export type HarnessId = "cursor" | "codex" | "pi" | "claude" | "opencode" | "dsh" | "fixture";
+export type HarnessId = "cursor" | "codex" | "pi" | "claude" | "opencode" | "dsh" | "agy" | "fixture";
 
 /** 执行端的接入方式：原生 SDK/控制接口，Driver 桥，或仅用于开发测试的模拟器。 */
 export type ExecutorRuntime = "native" | "driver" | "fixture";
@@ -33,7 +33,7 @@ export type AccessLevel = "read_only" | "full";
 
 export type Support = "yes" | "partial" | "no" | "unknown";
 
-/** 每种能力是“真实验证过”还是“仅凭文档/源码声明”，界面需要如实呈现。 */
+/** 每种能力是“真实验证过”还是“仅凭文档/源码声明”（供 MCP `harnesses` 与诊断参考；网页界面不展示该标记，以实际运行与投递状态为准）。 */
 export type Verification = "live" | "declared" | "none";
 
 export interface CapabilityEntry<Mode extends string = string> {
@@ -80,6 +80,9 @@ export interface ModelInfo {
   /** 可选推理档位，如 low / medium / high。 */
   efforts?: string[];
   defaultEffort?: string;
+  /** Codex 模型目录明确提供 priority 时可用。 */
+  supportsFast?: boolean;
+  fastDescription?: string;
   isDefault?: boolean;
   contextWindow?: number;
 }
@@ -96,8 +99,11 @@ export interface SetupHint {
 }
 
 export type ModelSettingsIssue = "invalid_entry" | "unreadable_file";
+export type FastMode = "off" | "on" | "disabled";
 
 export interface ModelSettingsView {
+  /** 未配置时使用标准速度，仍允许按次选择 Fast。 */
+  fastMode?: FastMode;
   /** 缺省表示不限制，空列表表示一个都不开放。读取失败时由 modelSettingsIssue 表示。 */
   allowedModels?: string[];
   /**
@@ -138,6 +144,7 @@ export type OriginHost =
   | "cursor"
   | "claude"
   | "pi"
+  | "antigravity"
   | "vscode"
   | "console"
   | "unknown";
@@ -239,7 +246,7 @@ export interface ModelRef {
 }
 
 export interface NativeRef {
-  kind: "cursor-agent" | "codex-thread" | "pi-session" | "claude-session" | "opencode-session" | "dsh-session";
+  kind: "cursor-agent" | "codex-thread" | "pi-session" | "claude-session" | "opencode-session" | "dsh-session" | "agy-session";
   id: string;
   path?: string;
 }
@@ -251,6 +258,10 @@ export interface SessionMeta {
   runtime: ExecutorRuntime;
   model?: ModelRef;
   effort?: string;
+  /** 派发时按模型、设置和角色解析的选择，恢复和判重仍使用这份选择。 */
+  requestedFast?: boolean;
+  /** 执行端最近一次确认的档位。尚未报告时没有这个字段。 */
+  fast?: boolean;
   access: AccessLevel;
   accessEnforcement?: AccessEnforcement;
   cwd: string;
@@ -623,6 +634,8 @@ export interface SessionSummary {
   runtime: ExecutorRuntime;
   model?: ModelRef;
   effort?: string;
+  /** 仅来自执行端实际报告的 service tier。 */
+  fast?: boolean;
   access: AccessLevel;
   accessEnforcement?: AccessEnforcement;
   cwd: string;

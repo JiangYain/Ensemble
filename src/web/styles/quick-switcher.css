@@ -4,10 +4,17 @@
 
 /* ───────────────────────── 参考图 2 极简快速切换器（QuickSwitcher） ───────────────────────── */
 
+/*
+ * 搜索栏固定在顶（.switcher-bar 不收缩），结果区（.switcher-list）吃剩下的真实高度、自己滚动。
+ * 最小高度只在窗口放得下时保持 240px（结果少时对话框不塌成一条栏），放不下就服从面板的可用高度：
+ * 100cqh 取自 .overlay（尺寸容器，内容盒已扣去上下各 16px 的边距，软键盘、缩放造成的缩小也算在内），就是面板此刻最多能有的高度。
+ * 第一行是不认 cqh 的浏览器的回退。写死的 240px 在 390×200 的窗口里撑过面板（面板 overflow: hidden），最后几行被裁掉、点不到。
+ */
 .switcher {
   display: flex;
   flex-direction: column;
-  min-height: 240px;
+  min-height: min(240px, calc(100vh - 32px));
+  min-height: min(240px, 100cqh);
   max-height: min(560px, 76vh);
 }
 
@@ -18,11 +25,11 @@
   gap: 10px;
   height: 52px;
   padding: 0 12px;
-  border-bottom: 1px solid #f0f0f0;
+  /* 栏与结果区之间的 1px 发丝线：栏不收缩、线画在栏自己的底边上，窗口再矮也不会被结果区或面板的裁剪吃掉。 */
+  border-bottom: 1px solid var(--line);
 }
 
 .switcher-scope-wrap {
-  position: relative;
   flex: none;
 }
 
@@ -41,16 +48,37 @@
 }
 .switcher-scope:hover { background: #e8e8e8; }
 
+/*
+ * 范围下拉门户到对话框的 .overlay 里（面板 overflow: hidden，画在面板里会被裁），由 lib/floating.ts 按按钮与菜单的真实尺寸定位：
+ * left / top 与放不下时的 max-height 都写在元素的 style 上，这里的 0, 0 只是还没算出来之前的起点。
+ * 矮窗口里菜单限高、自己内部滚动，五项都能滚到、点到；结果列表等菜单之外的地方发生滚动时淡出收起（data-leaving）。
+ */
 .switcher-scope-menu {
-  position: absolute;
-  z-index: 10;
-  top: calc(100% + 6px);
+  position: fixed;
   left: 0;
+  top: 0;
+  z-index: var(--z-menu);
   min-width: 156px;
+  max-width: calc(100vw - 32px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 5px;
   border: 1px solid #e8e8e8;
   background: #fff;
   box-shadow: var(--shadow-pop);
+  opacity: 0;
+  transform: translateY(-3px);
+  transition: opacity 0.14s var(--ease-out), transform 0.14s var(--ease-out);
+}
+
+.switcher-scope-menu[data-ready] {
+  opacity: 1;
+  transform: none;
+}
+
+.switcher-scope-menu[data-leaving] {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .switcher-scope-option {
@@ -66,7 +94,9 @@
   text-align: left;
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
-.switcher-scope-option:hover { background: var(--soft); color: var(--text); }
+.switcher-scope-option:hover,
+.switcher-scope-option:focus-visible { background: var(--soft); color: var(--text); }
+.switcher-scope-option:focus-visible { outline: none; }
 .switcher-scope-option[data-active] { color: var(--text); font-weight: 560; }
 
 .switcher-scope-sep {

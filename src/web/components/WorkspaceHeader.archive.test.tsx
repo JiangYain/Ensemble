@@ -14,6 +14,11 @@ import { WorkspaceHeader, type WorkspaceHeaderProps } from "./WorkspaceHeader";
 const at = (second: number): string => new Date(Date.UTC(2026, 10, 1, 0, 0, second)).toISOString();
 const finished = (id: string, patch: Partial<SessionSummary> = {}): SessionSummary => summary(id, { phase: "done", createdAt: at(1), ...patch });
 const working = (id: string, patch: Partial<SessionSummary> = {}): SessionSummary => summary(id, { phase: "running", createdAt: at(1), ...patch });
+/** 待命（ready）：会话还开着、没有在跑；归档的口径里它与已结束的一样可以归档（消息没被确认的除外）。 */
+const standby = (id: string, patch: Partial<SessionSummary> = {}): SessionSummary => summary(id, { phase: "ready", createdAt: at(1), ...patch });
+/** 悬停说明的第一行：可归档的个数（已结束的与待命的都算）。 */
+const finishedTip = (count: number): string =>
+  `归档 ${count} 个已结束或待命的会话（失败、已中断、已关闭、已失联也算已结束；整棵任务树里没有会话在工作才会归档）`;
 
 describe("WorkspaceHeader · “归档已完成会话”", () => {
   let host: HTMLDivElement;
@@ -96,10 +101,7 @@ describe("WorkspaceHeader · “归档已完成会话”", () => {
     expect(badge()).toBe("3");
 
     const lines = tip().split("\n");
-    expect(lines).toEqual([
-      "归档 3 个已结束的会话（失败、已中断、已关闭、已失联也算已结束；整棵任务树都结束了才会归档）",
-      "还有 1 个会话在工作，等它们结束后才能归档",
-    ]);
+    expect(lines).toEqual([finishedTip(3), "还有 1 个会话在工作，等它们结束后才能归档"]);
     expect(archive.getAttribute("aria-description")).toBe(tip());
   });
 
@@ -117,19 +119,53 @@ describe("WorkspaceHeader · “归档已完成会话”", () => {
     show([working("r", { createdAt: at(1) }), finished("c", { parentSessionId: "r", createdAt: at(2) })]);
     expect(button()!.hasAttribute("aria-disabled")).toBe(false);
     expect(badge()).toBe("1");
-    expect(tip().split("\n")).toEqual([
-      "归档 1 个已结束的会话（失败、已中断、已关闭、已失联也算已结束；整棵任务树都结束了才会归档）",
-      "还有 1 个会话在工作，等它们结束后才能归档",
-    ]);
+    expect(tip().split("\n")).toEqual([finishedTip(1), "还有 1 个会话在工作，等它们结束后才能归档"]);
   });
 
-  it("待命（ready）不算已结束：原因写“在待命”；消息没被确认的已结束会话写“消息没有被确认”", () => {
-    show([summary("a", { phase: "ready" })]);
-    expect(button()!.getAttribute("aria-disabled")).toBe("true");
-    expect(tip()).toBe("还有 1 个会话在待命（还开着，不算已结束），关闭后才能归档");
+  it("待命（ready）的会话可以归档：不挡着，数进可归档的个数，说明里没有“在待命”这个原因", () => {
+    show([standby("a")]);
+    expect(button()!.hasAttribute("aria-disabled")).toBe(false);
+    expect(badge()).toBe("1");
+    expect(tip()).toBe(finishedTip(1));
 
-    show([summary("b", { phase: "done", messages: { ...summary("b").messages, pending: 2 } })]);
+    // 待命的与已结束的一起数；待命的下级随已结束的上级走，也算在数里；挡着的原因照旧只有“在工作”。
+    show([
+      finished("r", { createdAt: at(1) }),
+      standby("i", { createdAt: at(2) }),
+      standby("k", { createdAt: at(3), parentSessionId: "r" }),
+      working("w", { createdAt: at(4) }),
+    ]);
+    expect(button()!.hasAttribute("aria-disabled")).toBe(false);
+    expect(badge()).toBe("3");
+    expect(tip().split("\n")).toEqual([finishedTip(3), "还有 1 个会话在工作，等它们结束后才能归档"]);
+  });
+
+  it("待命的上级名下有会话在工作：整棵不挑；上级在工作、下级待命：待命的下级自己的子树结束了，可以单独归档", () => {
+    show([standby("r", { createdAt: at(1) }), working("c", { createdAt: at(2), parentSessionId: "r" })]);
+    expect(button()!.getAttribute("aria-disabled")).toBe("true");
+    expect(badge()).toBeUndefined();
+    expect(tip()).toBe("还有 1 个会话在工作，等它们结束后才能归档");
+
+    show([working("r", { createdAt: at(1) }), standby("c", { createdAt: at(2), parentSessionId: "r" })]);
+    expect(button()!.hasAttribute("aria-disabled")).toBe(false);
+    expect(badge()).toBe("1");
+  });
+
+  it("消息没被确认的会话挡着：不论它是已结束的阶段还是待命，原因都写“消息没有被确认”", () => {
+    show([standby("b", { messages: { ...summary("b").messages, pending: 2 } })]);
+    expect(button()!.getAttribute("aria-disabled")).toBe("true");
+    expect(badge()).toBeUndefined();
     expect(tip()).toBe("还有 1 个会话的消息没有被确认，处理完才能归档");
+
+    show([summary("c", { phase: "done", messages: { ...summary("c").messages, pending: 2 } })]);
+    expect(button()!.getAttribute("aria-disabled")).toBe("true");
+    expect(tip()).toBe("还有 1 个会话的消息没有被确认，处理完才能归档");
+
+    // 其余的可以照常归档：待命但消息没被确认的那个留下，说明里补一句原因。
+    show([standby("d", { createdAt: at(1) }), standby("e", { createdAt: at(2), messages: { ...summary("e").messages, pending: 1 } })]);
+    expect(button()!.hasAttribute("aria-disabled")).toBe(false);
+    expect(badge()).toBe("1");
+    expect(tip().split("\n")).toEqual([finishedTip(1), "还有 1 个会话的消息没有被确认，处理完才能归档"]);
   });
 
   it("禁用时点击什么都不会发生（aria-disabled 不拦点击，由处理函数自己判断）", () => {
@@ -175,14 +211,14 @@ describe("WorkspaceHeader · “归档已完成会话”", () => {
     show(many);
     expect(badge()).toBe("99+");
     // 说明里写的仍是真实数字。
-    expect(tip()).toContain("归档 120 个已结束的会话");
+    expect(tip()).toContain("归档 120 个已结束或待命的会话");
   });
 
   it("没有可挑的、也没有谁在挡着（例如范围里只剩已经归档的）：写“没有可以归档的会话”，不编造“还在工作”之类的原因", () => {
     // 已归档的会话本不该出现在未归档的目录里；万一出现，页头不能因此说出一个并不存在的原因。
     show([finished("a", { archivedAt: "2026-11-20T08:00:00.000Z", archivedBy: "user" })]);
     expect(button()!.getAttribute("aria-disabled")).toBe("true");
-    expect(tip()).toBe("没有可以归档的会话：整棵任务树里的会话都结束了才能归档");
+    expect(tip()).toBe("没有可以归档的会话：整棵任务树里没有会话在工作才能归档");
   });
 
   it("英文界面", () => {

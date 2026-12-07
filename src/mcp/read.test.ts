@@ -68,6 +68,20 @@ describe("parseReadArgs", () => {
 // ───────────────────────── 原有视角保持不变 ─────────────────────────
 
 describe("the views that existed before", () => {
+  it("marks only confirmed Fast in the header of each single-session view, including an exhausted cursor", () => {
+    const log = new EventLog("ses_tier");
+    log.created({ harness: "codex", model: { requested: "m" }, requestedFast: true });
+    expect(read(snapshot(log), {}).text).not.toContain(" · Fast");
+    for (const fast of [true, false]) {
+      log.push({ kind: "session.updated", data: { patch: { fast } } });
+      const built = snapshot(log);
+      for (const view of ["result", "transcript", "files", "errors", "commands"] as const) {
+        expect(read(built, { view }).text.includes("m · Fast"), view).toBe(fast);
+        expect(read(built, { view, afterSeq: built.detail.summary.seq }).text.includes("m · Fast"), view).toBe(fast);
+      }
+    }
+  });
+
   it("keeps the default result exactly as it was, adding only the cursor line", () => {
     const built = snapshot(twoRuns());
     const now = Date.parse(built.log.now()) + 5_000;

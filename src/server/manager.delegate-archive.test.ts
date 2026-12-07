@@ -82,20 +82,6 @@ describe("a delegation that is refused leaves the archived parent archived", () 
     expect(env.hub.sessionIds()).toHaveLength(before);
   });
 
-  it("when a session it reads from is still running", async () => {
-    const env = setup();
-    const { top, kid } = await archivedPair(env);
-    const busy = await running(env);
-    await until(() => stateOf(env, busy.sessionId).status === "running", 4000, "the upstream to run");
-    const before = env.hub.sessionIds().length;
-    const context: ContextItem[] = [{ kind: "session", sessionId: busy.sessionId }];
-
-    await expect(quick(env, { parentSessionId: top, context })).rejects.toMatchObject({ code: "context_session_active" });
-
-    await expectArchived(env, [top, kid]);
-    expect(env.hub.sessionIds()).toHaveLength(before);
-  });
-
   it("when a session it reads from does not exist", async () => {
     const env = setup();
     const { top, kid } = await archivedPair(env);
@@ -117,6 +103,21 @@ describe("a delegation that goes ahead still brings the archived parent back fir
     const { sessionId } = await quick(env, { parentSessionId: top });
 
     await expectRestored(env, [top, kid]);
+    expect(env.hub.summary(sessionId)?.parentSessionId).toBe(top);
+  });
+
+  it("proceeds and restores the archived parent when a session referenced in context is still running", async () => {
+    const env = setup();
+    const { top, kid } = await archivedPair(env);
+    const busy = await running(env);
+    await until(() => stateOf(env, busy.sessionId).status === "running", 4000, "the upstream to run");
+    const before = env.hub.sessionIds().length;
+    const context: ContextItem[] = [{ kind: "session", sessionId: busy.sessionId }];
+
+    const { sessionId } = await quick(env, { parentSessionId: top, context });
+
+    await expectRestored(env, [top, kid]);
+    expect(env.hub.sessionIds()).toHaveLength(before + 1);
     expect(env.hub.summary(sessionId)?.parentSessionId).toBe(top);
   });
 

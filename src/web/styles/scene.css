@@ -8,8 +8,8 @@
 }
 @keyframes pipe-flow { to { stroke-dashoffset: calc(var(--period) * -1px); } }
 @keyframes dots-wave {
-  0%, 60%, 100% { opacity: .38; transform: translateY(0); }
- 30% { opacity: 1; transform: translateY(-1px); }
+  0%, 60%, 100% { opacity: .38; }
+  30% { opacity: 1; }
 }
 @keyframes swap-in {
   from { opacity: 0; transform: translateY(3px); }
@@ -31,6 +31,7 @@
   --scene-side: 36px;
   position: absolute;
   inset: 0;
+  container: scene / inline-size;
   overflow: hidden;
   background: #fff;
   cursor: default;
@@ -379,23 +380,24 @@
   align-items: center;
   gap: 7px;
   height: 42px;
-  padding: 0 10px 0 14px;
+  /* 42px 含下方发丝线，上方留 1px，余下 40px 的中轴距卡片外顶 22px。 */
+  padding: 1px 14px 0;
   border-bottom: 1px solid #f0f0f0;
   color: var(--text-2);
 }
 /*
- * 头部左端的图标格（来源、Git、Folder 卡的 `.o-head` 与会话卡的 `.a-head` 通用）：13×13，与正文的 13px 图标同宽，起于 x=14，图标在格内居中——
- * 头部图标与正文图标共用一条中心线（x=20.5）。用 flex 居中：比格子大的图标（控制台 / 终端的线性图标 14.4）
- * 向两侧等量溢出，中心线不动；grid 的 place-items 在溢出时会贴着起点，把图标推歪。
- * 会话卡头部写的是执行端：图标格与名字（`.o-label`）和来源卡头部是同一套类，所以 Cursor 发起的 Main Agent 与 Cursor 执行的会话用的是同一枚 Cursor 标。
+ * 13px 的图标列从卡片内缘 x=14 起。来源、Git、Folder 的头部和正文都是小图标，按列中心摆放。
+ * 会话正文的头像从列的左缘起，头部也由 HarnessMark 的 glyph 按品牌标的可见左缘排。Pi 等图形的图片框可溢出，留白在 SVG 内部。
  */
 .a-mark { display: flex; flex: none; align-items: center; justify-content: center; width: 13px; height: 13px; color: #333; }
 .a-mark > * { flex: none; }
-.a-mark img { max-width: 100%; max-height: 100%; }
+.a-mark > img { max-width: 100%; max-height: 100%; }
+/* 13px 满高的 Cursor 图片和来源卡的线性 SVG 在整数像素栅格上偏低半格。 */
+.a-head .harness-glyph[data-harness="cursor"], .o-head .a-mark > svg { translate: 0 -.5px; }
 /*
  * 推理档位：紧跟在模型名后的次级信息（会话卡头部的 .a-model 里；列表视图的行里也用它），写法与聚焦页头部一致——只写执行端给出的英文短值（max / xhigh / high），
  * 不随界面语言翻译。比模型名再收一档（10px / 500，浅底小方块），模型名仍是主信息；它自己不收缩（空间不够先省略模型名），
- * 没有档位时整个元素不渲染，不占位。高 14，与同一块里的模型名（.a-model-name 也是 14）等高，所以这一块不会因为有没有档位而高低不一。
+ * 没有档位时不占位。会话卡、会话列表与设置“历史”里的已归档列表（archive.css）用 16px 高的底面，字形在内部独立对齐。
  */
 .a-effort {
   flex: none;
@@ -407,6 +409,13 @@
   line-height: 14px;
   white-space: nowrap;
 }
+.a-head .a-effort, .list-stage .a-effort {
+  display: grid;
+  place-items: center;
+  height: 16px;
+  padding-block: 0 2px;
+}
+.a-effort > span { translate: 0 -.5px; }
 /*
  * 模型家族标：单色矢量，遮罩铺上文字色（有官方品牌色的由 marks/brand.css 覆盖）。这里的基础规则是 12–13px 的小标，
  * 右边距 -1 补满 13 的图标格，用在设置窗口“执行端”分区的模型列表（settings/ModelAccess）里；
@@ -433,14 +442,24 @@
 .a-head .a-model { display: flex; align-items: center; gap: 5px; color: #6f6f6f; }
 .a-head .a-model::before { content: none; }
 .a-model-name { flex: 0 1 auto; min-width: 0; overflow: hidden; line-height: 14px; text-overflow: ellipsis; white-space: nowrap; }
+/* 小写字母用 x 高度定轴。留出上下 4px 供升部、降部和汉字绘制，省略仍由原元素处理。 */
+@supports (text-box: trim-both ex alphabetic) {
+  .a-head .a-model-name, .o-head .a-model, .list-stage .slist-model {
+    text-box: trim-both ex alphabetic;
+    padding-block: 4px;
+  }
+  .a-head .a-model-name[data-localized]:lang(zh) {
+    text-box-edge: cap alphabetic;
+    translate: 0 -.5px;
+  }
+}
 /*
  * .a-room：头部里执行端名与右端标记之间的那块弹性空白，.a-model 住在里面。它同时是容器查询的容器（inline-size），
  * 量的是“这一张卡的头部里真正剩下的宽度”——执行端名多长（Pi 约 10px，Claude Code 约 67px）、有几枚标记、卡片是 248 还是 208 宽，都已经算在里面，
  * 所以阈值写一个数就对所有情形成立，不用 JS 量宽度。
- * 右边没有标记、紧挨着菜单时，把右边那个 gap（7）让回来：菜单按钮 26 宽，图形（三个点）13 宽居中，两侧各有约 6.5 的空白，
- * 让回之后名字的墨迹到“···”的墨迹仍有约 6.5，视觉间距与别处的 7 一致。有标记时不让：标记与名字之间需要完整的 7。
+ * 紧挨菜单时，让回右边的 7px 间距。28px 按钮中的三点宽 12px，点击区自己已在图形前留出 8px。有标记时保留完整间距。
  */
-.a-room { display: flex; flex: 1 1 0; align-items: center; min-width: 0; container: a-room / inline-size; }
+.a-room { display: flex; flex: 1 1 0; align-items: center; column-gap: 5px; min-width: 0; container: a-room / inline-size; }
 .a-room:has(+ .a-menu) { margin-right: -7px; }
 /*
  * 放不下一个像样的名字时，名字与档位整块收起（而不是只剩一个“Clau…”）：
@@ -484,6 +503,15 @@
 .a-menu.icon-btn { width: 26px; height: 26px; color: #777; }
 .a-dots { display: inline-flex; gap: 2px; }
 .a-dots i { width: 3px; height: 3px; background: currentColor; }
+/* 28px 点击区向右多出 8px，使 12px 宽的墨迹与正文耗时的右侧版心相接。 */
+.a-head .a-menu { width: 28px; height: 28px; margin-right: -8px; }
+.a-head .a-dots { gap: 3px; }
+.a-head .a-dots i { width: 2px; height: 2px; }
+/* 2× 能画出半个 CSS px：菜单对齐末尾 s 的墨迹右缘，Pi 补偿 SVG 左侧的取整。1× 保持方点清晰。 */
+@media (min-resolution: 2dppx) {
+  .a-head .a-dots { translate: -.5px 0; }
+  .a-head .harness-glyph[data-harness="pi"] { translate: .5px 0; }
+}
 .agent[data-phase="running"] .a-dots i { animation: dots-wave 1.5s ease-in-out infinite; }
 .agent[data-phase="running"] .a-dots i:nth-child(2) { animation-delay: .16s; }
 .agent[data-phase="running"] .a-dots i:nth-child(3) { animation-delay: .32s; }
@@ -506,10 +534,12 @@
  * 图形**可见**的左缘贴着格子的左缘，也就是 x=14，与头部执行端图标的左缘同一条列轴（十二个家族标各自的留白不同，由 ModelSlot 量好后平移）；
  * 格子 24 + 间距 10，文字起于 x=48（4 的倍数，与旧版相同，标题与副标题的可用宽度没有变化）。
  * 竖向：头像与两行文字（标题、最近动作）一块居中——这是“头像 + 几行字”的通行写法，眼睛读的是整块文字的中线；
- * 文字块 16 + 4 + 16 = 36，中线正落在两行之间那 4px 的缝里，头像（24）的墨迹中心就在这条线上，上下各比文字块短 6：头像被两行字“抱”在中间。
+ * 两个 16px 行盒间隔 4px。以汉字起笔的标题使用 CJK 回退字体，实测两行的墨迹中点偏高，头像随之上移 0.75px。
+ * 这取决于标题首字，与界面语言无关；副行更新或计时跳动时头像仍在原处。
  * 模型名与档位不在这里：它们是头部的一部分（见 .a-model），头像的悬停提示就是它们的全文（AgentNode 把同一句话挂在头像上）。
  */
 .a-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.a-row[data-han-title] > .model-slot { translate: 0 -.75px; }
 .a-text { display: flex; flex: 1; flex-direction: column; gap: 4px; min-width: 0; }
 /* 两行都是 16 的行高：标题行用固定高度，基线对齐的状态字（10px）再高也撑不出小数；最近动作一行同高，两行之间 4px（见 .a-text 的 gap）。 */
 .a-line { display: flex; align-items: baseline; justify-content: space-between; gap: 7px; height: 16px; min-width: 0; }
@@ -525,7 +555,9 @@
   white-space: nowrap;
 }
 .a-title:hover { color: var(--teal); }
-.a-state { display: inline-flex; flex: none; align-items: center; gap: 4px; color: #858585; font-size: 10px; line-height: 1.3; white-space: nowrap; }
+/* 让实际状态文字向标题提供基线；9px SVG 和 5px 运行点各自在这一行居中。 */
+.a-state { display: inline-flex; flex: none; align-items: baseline; gap: 4px; color: #858585; font-size: 10px; line-height: 1.3; white-space: nowrap; }
+.a-state > :is(.a-glyph, .a-run) { align-self: center; }
 .a-state[data-kind="running"], .a-state[data-kind="failed"], .a-state[data-kind="lost"] { color: var(--teal); }
 .a-run { width: 5px; height: 5px; background: var(--teal); animation: breathe 2s ease-in-out infinite; }
 .a-glyph { flex: none; color: #999; }
@@ -547,7 +579,7 @@
 .scene[data-compact] .o-head .a-model { display: none; }
 /*
  * 来源卡片的版式基准。卡片 212×112、1px 边框；纵向以 4px 为基准，横向与 Agent 卡的头部共用同一套列轴。
- *   纵向  头部 42（与 Agent 卡头部同高，含分割线）｜内容区 70，占卡片高度的 0.625（≈ 1/φ）。
+ *   纵向  卡高 112，扣去上下边框后，头部 42（含分割线），内容区 68。两类头部的光学轴都在距卡片外顶 22px 处。
  *         内容区只有单行：主行 16、其余行 14。来源卡写着目录行时（窄画布不画 Folder 节点），目录与时间贴在一起（同一组“在哪、何时”），标题隔开一个 4px；
  *         目录画成了左边的 Folder 节点（或根本没有目录）时，时间升为主行，标题仍隔开一个 4px。
  *   横向  x=14 头部图标格（13×13，与正文图标同宽，图标在格内居中）与正文图标，x=34 头部文字与正文文字（图标格 13 + 间距 7），右缘留 14。
@@ -564,13 +596,19 @@
   align-items: center;
   gap: 7px;
   height: 42px;
-  padding: 0 14px;
+  padding: 1px 14px 0;
   border-bottom: 1px solid #f0f0f0;
   color: var(--text-2);
 }
 /* 标签是身份，不参与收缩；头部空间不够时先由后面的宿主名（.a-model）让出。 */
-.o-label { flex: none; color: #393939; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.o-label { flex: none; color: #393939; font-size: 11px; font-weight: 600; text-box: trim-both ex alphabetic; white-space: nowrap; }
+/* Pi、DSH、Git 靠大写和带点的 i 识别，中文“文件夹”也是全字高；这些固定标签取 cap 到基线。 */
+.a-head:has([data-harness="pi"], [data-harness="dsh"]) .o-label,
+.git .o-label, .folder:lang(zh) .o-label { text-box: trim-both cap alphabetic; }
 .o-count { display: inline-flex; flex: none; align-items: center; gap: 4px; margin-left: auto; color: #858585; font-size: 10px; line-height: 1.3; }
+.o-head .o-count { line-height: 16px; }
+.folder .o-count { translate: 0 -1px; }
+.folder:lang(en) .o-count { translate: 0 -1.5px; }
 /*
  * 隐藏了相关节点的来源卡（data-collapsed）：卡片留在画布上，是再打开的入口；它名下的会话与只为它服务的 Folder / Git 卡都收起了。
  * 两处提示，都不靠文字：
@@ -614,7 +652,7 @@
 .o-title { margin-top: 4px; color: var(--text-2); }
 
 /*
- * Git 卡片与来源卡片同尺寸、同版式（头部 42、内容区 70，列轴 x=14 / x=34），上下摆在一起时一切都对得上：
+ * Git 卡片与来源卡片同尺寸、同版式（头部 42、内容区 68，列轴 x=14 / x=34），上下摆在一起时一切都对得上：
  * 主行是分支，其后一行是最近提交（短哈希 + 说明，灰），再隔 4px 是工作区状态（深一档；有冲突才用红，因为那是需要人处理的）。
  * 头部右端的领先 / 落后是与上游的差距，旧状态（最近一次读取失败）用一个钟表标出。
  */
@@ -626,7 +664,7 @@
 .o-title[data-kind="attention"] { color: var(--teal); }
 
 /*
- * Folder 卡片与来源卡片、Git 卡片同尺寸、同版式（头部 42、内容区 70，头部直接用 `.o-head`，列轴跟着它走）：
+ * Folder 卡片与来源卡片、Git 卡片同尺寸、同版式（头部 42、内容区 68，头部直接用 `.o-head`，列轴跟着它走）：
  * 主行是目录名，次行是它的上级路径（灰；放不下时省略在开头，完整路径在悬停提示里）。目录自己没有会变的状态，所以没有第三行。
  * 头部右端只在不止一个 Main Agent 用它时才有“N 个 Main Agent”。
  * 端口方点和其它节点一样，由连接层按连线接在哪一边来放（见上面的 `.node-port`）：默认布局里右缘连着来源，
@@ -687,8 +725,14 @@
  * 只有箭头与数量用朱红：“这里有新东西”是唯一要强调的信息，提示本身保持中性。
  * 位置：上、左、右与标题同一条版心线（--scene-top / --scene-side）；底部抬到 Dock 一摞（提示条、对齐条、Dock）的上方，
  * 抬多高由组件量出来写进 --edge-stack（对齐条出现时跟着抬高），没量到时贴着底边。出现用 node-in（与节点同一种淡入），消失不做动效。
+ * 层级比画布页头与右下角比例尺（都是 --z-topbar）高一级、仍低于对齐条与连接状态（30）：同层时后挂载的盖在上面，比例尺挂在提示之后，会截走落在它身上的点击。
+ * 提示还要避开这些真实占着画布的东西，避让量由组件实测后写成行内变量（读不到时就是下面的默认位置）：
+ *   --edge-top  上：顶边落在画布页头下沿之下 16px（页头在场时），否则仍是 --scene-top；
+ *   --edge-x    下：沿底边平移到比例尺、对齐条、连接状态之外的空白处（相距 16px）时，提示中心的横坐标，默认在正中；
+ *   --edge-stack 下：水平放不下时整体上移到它们最高的上沿之上 16px；
+ *   --edge-y    左、右：竖直中心夹在页头与底部浮层之间，默认在正中。
  */
-.edge-hints { position: absolute; inset: 0; z-index: var(--z-topbar); pointer-events: none; }
+.edge-hints { position: absolute; inset: 0; z-index: calc(var(--z-topbar) + 1); pointer-events: none; }
 .edge-hint {
   position: absolute;
   display: inline-flex;
@@ -711,10 +755,10 @@
 .edge-hint:hover { background-image: linear-gradient(var(--soft), var(--soft)); }
 .edge-hint:active { background-image: linear-gradient(var(--soft-press), var(--soft-press)); }
 .edge-hint-count { font-weight: 600; line-height: 1; }
-.edge-hint[data-edge="top"] { top: var(--scene-top); left: 50%; translate: -50% 0; }
-.edge-hint[data-edge="left"] { left: var(--scene-side); top: 50%; translate: 0 -50%; }
-.edge-hint[data-edge="right"] { right: var(--scene-side); top: 50%; translate: 0 -50%; }
-.edge-hint[data-edge="bottom"] { bottom: var(--edge-stack, 18px); left: 50%; translate: -50% 0; }
+.edge-hint[data-edge="top"] { top: var(--edge-top, var(--scene-top)); left: 50%; translate: -50% 0; }
+.edge-hint[data-edge="left"] { left: var(--scene-side); top: var(--edge-y, 50%); translate: 0 -50%; }
+.edge-hint[data-edge="right"] { right: var(--scene-side); top: var(--edge-y, 50%); translate: 0 -50%; }
+.edge-hint[data-edge="bottom"] { bottom: var(--edge-stack, 18px); left: var(--edge-x, 50%); translate: -50% 0; }
 /*
  * 点了提示、被带进视口的那个节点：四周一圈淡朱砂的光晕（1.6s 后收掉，时长与 EdgeHints 的 LANDED_MS 一致）。
  * 不是选中（选中是朱红的边框）：只回答“是哪一个”，不改选择、不抢焦点。光晕在节点外缘，与 1px 的边框相贴。

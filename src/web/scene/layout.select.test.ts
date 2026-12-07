@@ -73,12 +73,11 @@ describe("layoutScene · 经典放不下时，格点要明显更大（超过 1%�
 
 describe("layoutScene · 经典放得下时，格点也得放得下缩放上限才换", () => {
   // 3 个单卡根会话：横屏（宽 ≥ 高）里它们不保留成一列，要试格点（见 layout.stacked.test.ts）。
-  // 经典的一列宽 386、高 384；格点最窄的一种形态宽 440——取景区域比 440 窄、又放得下经典的一列（高 ≥ 384、宽 ≥ 高才是横屏）时，
-  // 格点放不进 100%，而经典放得进：保持经典的一列。宽 440 正好放得进（缩放恰为 1），就换。
+  // 紧凑模式下，来源列加两列会话宽 672；比它窄时仍能以 100% 显示经典的一列。
   const sessions = singles(3);
   const at = (w: number, h: number, zoom?: number): SceneLayout => layoutScene(sessions, { area: { w, h }, ...options, ...(zoom === undefined ? {} : { zoom }) });
 
-  it.each([400, 420, 439])("取景区域 %i × 400：经典的一列放得进 100%，格点最窄也要 440 宽、放不进：保持经典的一列", (w) => {
+  it.each([400, 440, 460, 671])("取景区域 %i × 400：两列会话放不进 100%，保持经典的一列", (w) => {
     const layout = at(w, 400);
     expect(layout.grid).toBeUndefined();
     expect(layout.fitAll).toBeUndefined();
@@ -86,19 +85,19 @@ describe("layoutScene · 经典放得下时，格点也得放得下缩放上限�
     expect(rawScale(layout, { w, h: 400 }), "经典的一列放得进 100%").toBeGreaterThanOrEqual(1);
   });
 
-  it.each([440, 460])("取景区域 %i × 400：格点放得进 100%（宽 440 正好是 1）：换成格点", (w) => {
+  it.each([672, 704])("取景区域 %i × 400：两列会话放得进 100%，换成格点", (w) => {
     const layout = at(w, 400);
     expect(layout.grid).toBe(true);
     expect(layout.fitAll).toBeUndefined();
     expect(columnsOf(layout), "不再是一列").toBeGreaterThan(1);
     expect(rawScale(layout, { w, h: 400 })).toBeGreaterThanOrEqual(1);
-    if (w === 440) expect(layout.bounds.w, "前提：格点最窄的形态就是 440 宽").toBe(440);
+    expect(layout.bounds.w).toBe(672);
   });
 
   it.each([
-    [672, false],
-    [704, true],
-  ])("缩放上限 1.6、取景区域 %i × 640：格点放得进 1.6 倍才换（440 × 1.6 = 704）= %s", (w, swaps) => {
+    [1292, false],
+    [1293, true],
+  ])("缩放上限 1.6、取景区域 %i × 640：三列总宽 808 × 1.6 放得下才换 = %s", (w, swaps) => {
     const layout = at(w, 640, 1.6);
     expect(layout.grid).toBe(swaps ? true : undefined);
     expect(rawScale(layout, { w, h: 640 }), "放得进缩放上限").toBeGreaterThanOrEqual(1.6);

@@ -683,4 +683,27 @@ describe("时间线末尾的实时状态", () => {
     // 命令本身在上面那一步的行里。
     expect(host.querySelector(".tool-title")?.textContent).toBe("npm run test:unit");
   });
+
+  it("上下文压缩提示画成单行极简记录（无图标、无英文副行、无行内时间），压缩失败仍保留完整警告行", () => {
+    const state = build((log) => {
+      step(log, "t1");
+      log.push({ kind: "diagnostic", data: { level: "info", code: "cursor.summary", message: "Cursor is compacting the conversation to free up context." } }, { runId: "run_1" });
+      log.push({ kind: "diagnostic", data: { level: "warn", code: "cursor.summary_failed", message: "Cursor could not compact the conversation; it was left unchanged." } }, { runId: "run_1" });
+    });
+    render(state);
+    const compact = host.querySelector<HTMLElement>(".diag--compact");
+    expect(compact).not.toBeNull();
+    expect(compact?.textContent).toBe("对话上下文已压缩");
+    expect(compact?.querySelector("svg")).toBeNull();
+    expect(compact?.querySelector(".row-time")).toBeNull();
+    expect(host.textContent).not.toContain("Cursor is compacting the conversation");
+
+    const warn = host.querySelector<HTMLElement>('.diag[data-level="warn"]');
+    expect(warn).not.toBeNull();
+    expect(warn?.textContent).toContain("上下文压缩没有完成");
+
+    act(() => setLang("en"));
+    render(state);
+    expect(host.querySelector(".diag--compact")?.textContent).toBe("Chat context summarized");
+  });
 });

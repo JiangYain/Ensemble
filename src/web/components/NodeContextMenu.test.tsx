@@ -2,9 +2,10 @@ import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setLang, store } from "../lib/app";
 import { contextMenuNode } from "../lib/contextMenu";
+import { LEAVE_MS } from "../lib/floating";
 import { agentNodeId } from "../scene/layout";
 import { sessionIdOfNode } from "./NodeContextMenu";
-import { MENU_SIZE, NODE_RECT, contextmenu, itemNamed, menuEl, menus, mountScene, press, sessionsFixture, summaryOf, type Scene } from "./NodeContextMenu.fixtures";
+import { MENU_SIZE, NODE_RECT, contextmenu, itemNamed, menuEl, menus, mountScene, positionedMenu, press, sessionsFixture, summaryOf, type Scene } from "./NodeContextMenu.fixtures";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -80,12 +81,12 @@ describe("画布节点的右键菜单", () => {
 
   // ───────────── 单个会话节点 ─────────────
 
-  it("在会话节点上右键：拦下原生菜单，菜单在指针处弹出", () => {
-    const event = contextmenu(scene.node("ses_done"), { clientX: 333, clientY: 222 });
+  it("在会话节点上右键：拦下原生菜单，菜单在指针处弹出", async () => {
+    const event = contextmenu(scene.node("ses_done"), { clientX: 433, clientY: 222 });
     expect(event.defaultPrevented).toBe(true);
-    const menu = menuEl();
+    const menu = await positionedMenu();
     expect(menu.parentElement).toBe(document.body);
-    expect(menu.style.left).toBe("333px");
+    expect(menu.style.left).toBe("433px");
     expect(menu.style.top).toBe("222px");
     expect(menu.getAttribute("aria-label")).toBe("会话操作");
     expect(menu.hasAttribute("data-ready")).toBe(true);
@@ -181,7 +182,7 @@ describe("画布节点的右键菜单", () => {
     expect(focusAtSelect).toEqual([node]);
   });
 
-  it("键盘：节点上按 ContextMenu 键或 Shift+F10，菜单放在节点左上角偏内；Esc 回到节点", () => {
+  it("键盘：节点上按 ContextMenu 键或 Shift+F10，菜单放在节点左上角偏内；Esc 回到节点", async () => {
     const node = scene.node("ses_done");
     const rect = node.getBoundingClientRect();
     for (const open of [() => press("ContextMenu", {}, node), () => press("F10", { shiftKey: true }, node)]) {
@@ -190,7 +191,7 @@ describe("画布节点的右键菜单", () => {
       // 浏览器随后触发 contextmenu：坐标不可信（这里给了 0,0 与一个远处的值各一次）。
       const event = contextmenu(node, { button: 0, clientX: 0, clientY: 0 });
       expect(event.defaultPrevented).toBe(true);
-      const menu = menuEl();
+      const menu = await positionedMenu();
       expect(Number.parseFloat(menu.style.left)).toBe(rect.left + 14);
       expect(Number.parseFloat(menu.style.top)).toBe(rect.top + 14);
       expect(menu.getAttribute("role")).toBe("menu");
@@ -201,7 +202,7 @@ describe("画布节点的右键菜单", () => {
     node.focus();
     press("ContextMenu", {}, node);
     contextmenu(node, { button: 0, clientX: 900, clientY: 700 });
-    expect(Number.parseFloat(menuEl().style.left)).toBe(rect.left + 14);
+    expect(Number.parseFloat((await positionedMenu()).style.left)).toBe(rect.left + 14);
     press("Escape");
   });
 
@@ -219,49 +220,59 @@ describe("画布节点的右键菜单", () => {
     expect(menus()).toHaveLength(0);
   });
 
-  it("点外部、画布滚轮缩放与平移、resize、窗口失焦都会关闭菜单", () => {
+  it("点外部和窗口失焦关闭菜单；窗口 resize 后仍保持打开", async () => {
     const node = scene.node("ses_done");
-    const closesBy = (trigger: () => void): boolean => {
-      contextmenu(node);
-      expect(menus()).toHaveLength(1);
-      act(trigger);
-      return menus().length === 0;
-    };
-    expect(closesBy(() => scene.viewport.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 })))).toBe(true);
-    expect(closesBy(() => void scene.viewport.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 60 })))).toBe(true);
-    expect(closesBy(() => void scene.viewport.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: -40, ctrlKey: true })))).toBe(true);
-    expect(closesBy(() => void window.dispatchEvent(new Event("resize")))).toBe(true);
-    expect(closesBy(() => void window.dispatchEvent(new Event("blur")))).toBe(true);
+    contextmenu(node, { clientX: 450, clientY: 240 });
+    const menu = await positionedMenu();
+    setViewport(600, 800);
+    act(() => window.dispatchEvent(new Event("resize")));
+    await vi.waitFor(() => expect(menu.style.left).toBe("226px"));
+    expect(menuEl()).toBe(menu);
+    expect(menu.hasAttribute("data-leaving")).toBe(false);
+
+    pointerDown(scene.viewport, { button: 0 });
+    expect(menus()).toHaveLength(0);
+    contextmenu(node, { clientX: 450, clientY: 240 });
+    act(() => window.dispatchEvent(new Event("blur")));
+    expect(menus()).toHaveLength(0);
   });
 
-  it("菜单开着时再在别处点右键：换成新位置的菜单，不叠两层", () => {
+  it.each([false, true])("画布滚轮（Ctrl=%s）先淡出菜单，再卸载", async (ctrlKey) => {
+    contextmenu(scene.node("ses_done"), { clientX: 450, clientY: 240 });
+    const menu = await positionedMenu();
+    act(() => scene.viewport.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 60, ctrlKey })));
+    expect(menuEl()).toBe(menu);
+    expect(menu.hasAttribute("data-leaving")).toBe(true);
+    await act(async () => new Promise((resolve) => setTimeout(resolve, LEAVE_MS)));
+    expect(menus()).toHaveLength(0);
+  });
+
+  it("菜单开着时再在别处点右键：换成新位置的菜单，不叠两层", async () => {
     contextmenu(scene.node("ses_done"), { clientX: 120, clientY: 210 });
-    expect(menuEl().style.left).toBe("120px");
+    expect((await positionedMenu()).style.left).toBe("120px");
 
     // 别的节点：右键的 pointerdown 先关掉旧菜单，随后的 contextmenu 在新位置开一个。
     pointerDown(scene.node("ses_run"));
     contextmenu(scene.node("ses_run"), { clientX: 520, clientY: 240 });
-    expect(menus()).toHaveLength(1);
-    expect(menuEl().style.left).toBe("520px");
-    expect(menuEl().style.top).toBe("240px");
+    const menu = await positionedMenu();
+    expect(menu.style.left).toBe("520px");
+    expect(menu.style.top).toBe("240px");
     expect(scene.node("ses_run").hasAttribute("data-menu-open")).toBe(true);
     expect(scene.node("ses_done").hasAttribute("data-menu-open")).toBe(false);
 
     // 同一个节点的另一个位置。
     pointerDown(scene.node("ses_run"));
     contextmenu(scene.node("ses_run"), { clientX: 600, clientY: 280 });
-    expect(menus()).toHaveLength(1);
-    expect(menuEl().style.left).toBe("600px");
+    expect((await positionedMenu()).style.left).toBe("600px");
   });
 
-  it("即便 pointerdown 没有先关掉（例如直接触发 contextmenu），也只有一个菜单", () => {
+  it("即便 pointerdown 没有先关掉（例如直接触发 contextmenu），也只有一个菜单", async () => {
     contextmenu(scene.node("ses_done"), { clientX: 120, clientY: 210 });
     contextmenu(scene.node("ses_run"), { clientX: 520, clientY: 240 });
-    expect(menus()).toHaveLength(1);
-    expect(menuEl().style.left).toBe("520px");
+    expect((await positionedMenu()).style.left).toBe("520px");
   });
 
-  it("“···”菜单开着时在节点上右键（包括在“···”按钮上）：只剩右键菜单", () => {
+  it("“···”菜单开着时在节点上右键（包括在“···”按钮上）：只剩右键菜单", async () => {
     const node = scene.node("ses_done");
     const dots = node.querySelector<HTMLButtonElement>(".a-menu")!;
     act(() => dots.click());
@@ -269,8 +280,7 @@ describe("画布节点的右键菜单", () => {
     // 在“···”按钮自己上右键：按钮的按下不算“外部”，所以靠菜单互斥收起旧的。
     pointerDown(dots);
     contextmenu(dots, { clientX: 400, clientY: 250 });
-    expect(menus()).toHaveLength(1);
-    expect(menuEl().style.left).toBe("400px");
+    expect((await positionedMenu()).style.left).toBe("400px");
     expect(dots.getAttribute("aria-expanded")).toBe("false");
     // 节点的悬停外观由右键菜单接手，没有被“···”的关闭抹掉。
     expect(node.hasAttribute("data-menu-open")).toBe(true);
@@ -320,13 +330,18 @@ describe("画布节点的右键菜单", () => {
     expect(itemNamed("Interrupt current run").getAttribute("data-tip")).toBe("No run is in progress");
   });
 
-  it("窄视口里在右下角右键：菜单翻转后完整落在视口内", () => {
+  it("窄视口里在右下角右键：菜单翻转后四边都留出 16px", async () => {
     setViewport(320, 480);
-    contextmenu(scene.node("ses_done"), { clientX: 310, clientY: 470 });
-    const menu = menuEl();
-    expect(Number.parseFloat(menu.style.left)).toBeGreaterThanOrEqual(8);
-    expect(Number.parseFloat(menu.style.left) + MENU_SIZE.width).toBeLessThanOrEqual(320 - 8);
-    expect(Number.parseFloat(menu.style.top) + MENU_SIZE.height).toBeLessThanOrEqual(480 - 8);
+    const node = scene.node("ses_done");
+    vi.spyOn(node, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 70, y: 365, width: 248, height: 112 }));
+    contextmenu(node, { clientX: 310, clientY: 470 });
+    const menu = await positionedMenu();
+    const x = Number.parseFloat(menu.style.left);
+    const y = Number.parseFloat(menu.style.top);
+    expect(x).toBeGreaterThanOrEqual(16);
+    expect(y).toBeGreaterThanOrEqual(16);
+    expect(x + MENU_SIZE.width).toBeLessThanOrEqual(320 - 16);
+    expect(y + MENU_SIZE.height).toBeLessThanOrEqual(480 - 16);
   });
 });
 

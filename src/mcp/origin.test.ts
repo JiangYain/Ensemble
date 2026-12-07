@@ -21,9 +21,32 @@ describe("detectOrigin", () => {
   it.each([
     ["cursor-vscode", "cursor", "Cursor"],
     ["claude-code", "claude", "Claude"],
+    ["Antigravity", "antigravity", "Antigravity"],
+    ["antigravity-client", "antigravity", "Antigravity"],
+    ["agy-mcp-client", "antigravity", "Antigravity"],
     ["Visual Studio Code", "vscode", "VS Code"],
   ])("recognises %s", (name, host, label) => {
     expect(detectOrigin({ ...base, clientInfo: { name } }).origin).toMatchObject({ host, hostLabel: label });
+  });
+
+  it("reads Antigravity's host-provided conversation id from _meta['antigravity.google/conversation_id'] without confusing root_conversation_id", () => {
+    const id = "2ed983f5-c190-487c-a33c-e843a592b3f0";
+    const { origin } = detectOrigin({
+      ...base,
+      clientInfo: { name: "antigravity-client", version: "v1.0.0" },
+      meta: {
+        "antigravity.google/artifacts_dir": `C:\\Users\\alice\\.gemini\\antigravity\\brain\\${id}`,
+        "antigravity.google/conversation_id": id,
+        "antigravity.google/root_conversation_id": "00000000-0000-0000-0000-000000000000",
+      },
+    });
+    expect(origin).toMatchObject({
+      host: "antigravity",
+      hostLabel: "Antigravity",
+      key: `antigravity:${id}`,
+      sessionRef: { id, kind: "conversation", source: "mcp-meta" },
+      evidence: ["clientInfo:antigravity-client", "_meta.antigravity.google/conversation_id"],
+    });
   });
 
   it("keeps unknown clients visible under their own name", () => {
@@ -71,6 +94,18 @@ describe("detectOrigin", () => {
     const id = "0ee8ca57-7685-49b4-ac4b-14c3482d466a";
     const { origin } = detectOrigin({ ...base, clientInfo: { name: "claude-code", version: "2.1.325" }, env: { CLAUDE_CODE_SESSION_ID: id } });
     expect(origin).toMatchObject({ host: "claude", key: `claude:${id}`, sessionRef: { id, kind: "session", source: "env" }, evidence: ["clientInfo:claude-code", "env:CLAUDE_CODE_SESSION_ID"] });
+  });
+
+  it("reads Antigravity's conversation from ANTIGRAVITY_CONVERSATION_ID when present", () => {
+    const id = "2ed983f5-c190-487c-a33c-e843a592b3f0";
+    const { origin } = detectOrigin({ ...base, clientInfo: { name: "Antigravity", version: "2.0" }, env: { ANTIGRAVITY_CONVERSATION_ID: id } });
+    expect(origin).toMatchObject({
+      host: "antigravity",
+      hostLabel: "Antigravity",
+      key: `antigravity:${id}`,
+      sessionRef: { id, kind: "conversation", source: "env" },
+      evidence: ["clientInfo:Antigravity", "env:ANTIGRAVITY_CONVERSATION_ID"],
+    });
   });
 
   it("once the host is known, only that host's own variables count (a Claude Code started in a Cursor terminal inherits Cursor's)", () => {

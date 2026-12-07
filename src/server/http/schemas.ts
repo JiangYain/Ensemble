@@ -6,11 +6,17 @@ import { contextItem } from "@shared/context-schema";
 import { PROFILE_FIELD_MAX } from "@shared/profiles";
 import type { ConcurrencyValue } from "@shared/protocol";
 import { REPORT_DETAILS, REPORT_LANGS, REPORT_LIMITS, REPORT_SCOPES } from "@shared/report-options";
+import { UPDATE_TARGETS } from "@shared/updates";
+import { exactVersion } from "../updates";
 
 /** HTTP 请求体校验。字段命名与 src/shared/protocol.ts 保持一致。 */
 
-const harnessId = z.enum(["cursor", "codex", "pi", "claude", "opencode", "dsh", "fixture"]);
+// 新增执行端时，老服务的这份校验会整条拒绝它：桥靠 service.json 的 features（`agy-harness`）判断，见 src/mcp/delegate-request.ts。
+const harnessId = z.enum(["cursor", "codex", "pi", "claude", "opencode", "dsh", "agy", "fixture"]);
 const accessLevel = z.enum(["read_only", "full"]);
+export const releaseUpdateBody = z.object({ target: z.enum(UPDATE_TARGETS), version: z.string().max(256).refine(exactVersion) }).strict();
+/** 用户对一个执行端 Fast 的策略（取值与 shared/types.ts 的 FastMode 一致）；写错了明确拒绝，不悄悄当成 off。 */
+const fastMode = z.enum(["off", "on", "disabled"]);
 
 /**
  * 随任务带上的上下文条目：定义已移到 shared/context-schema.ts（MCP 的 `delegate` 入参与这里共用同一份），
@@ -29,7 +35,7 @@ const sessionRef = z.object({
 const origin = z.object({
   key: z.string().min(1).max(300),
   kind: z.enum(["agent", "user"]),
-  host: z.enum(["codex", "cursor", "claude", "pi", "vscode", "console", "unknown"]),
+  host: z.enum(["codex", "cursor", "claude", "pi", "antigravity", "vscode", "console", "unknown"]),
   hostLabel: z.string().min(1).max(80),
   sessionRef: sessionRef.optional(),
   clientInfo: z.object({ name: z.string().max(200), version: z.string().max(100).optional() }).optional(),
@@ -51,6 +57,8 @@ export const delegateBody = z.object({
   model: z.string().min(1).max(200).optional(),
   effort: z.string().min(1).max(40).optional(),
   access: accessLevel.optional(),
+  // 必须是布尔值：false 是明确要标准速度（覆盖角色与执行端的默认），省略才是不指定；别的取值整个请求按 400 拒绝，不悄悄当成缺省。
+  fast: z.boolean().optional(),
   context: z.array(contextItem).max(50).optional(),
   origin: origin.optional(),
   parentSessionId: z.string().max(100).optional(),
@@ -163,12 +171,31 @@ function isEffortRecord(value: unknown): value is Record<string, string[]> {
  * 设置某个执行端开放的模型；`null` 去掉限制。空数组是合法的：一个都不开放。
  * `efforts` 是按模型 id 的完整档位记录，每项至少留一档；省略表示不改动已有记录，`{}` 清空。
  * `userDefaultModel`：字符串＝指定默认模型，`null`＝恢复执行端自己的默认，省略＝不改动（是否可选由保存入口按名单与目录核对）。
+ * `fastMode`：这个执行端的 Fast 策略，`off` 清掉这项设置（回到默认），省略＝不改动（旧版页面只发名单，保存名单不动它）；写成别的取值整个请求按 400 拒绝。
+ *
+ * `allowed` 只有在带了 `fastMode` 时才可以省略——那是只改 Fast 策略的补丁，名单、档位与默认模型原样保留，
+ * 所以补丁里不能再带 `efforts` / `userDefaultModel`（它们要按名单核对，没有名单没法核对）。两样都没有（`{}`）同样拒绝：
+ * 省略 `allowed` 不等于“去掉限制”，去掉要显式写 `null`（与 relinkBody 同一条规矩）。老服务只认带 `allowed` 的请求，补丁在它那里是 400。
  */
-export const setModelsBody = z.object({
-  allowed: z.array(z.string().min(1).max(200)).max(5_000).nullable(),
-  efforts: z.custom<Record<string, string[]>>(isEffortRecord, { message: "Each model needs 1-50 efforts of 1-40 characters, for at most 5000 models." }).optional(),
-  userDefaultModel: z.string().min(1).max(200).nullable().optional(),
-});
+export const setModelsBody = z
+  .object({
+    allowed: z.array(z.string().min(1).max(200)).max(5_000).nullable().optional(),
+    efforts: z.custom<Record<string, string[]>>(isEffortRecord, { message: "Each model needs 1-50 efforts of 1-40 characters, for at most 5000 models." }).optional(),
+    userDefaultModel: z.string().min(1).max(200).nullable().optional(),
+    fastMode: fastMode.optional(),
+  })
+  .superRefine((body, ctx) => {
+    if (body.allowed !== undefined) return;
+    if (body.fastMode === undefined) {
+      ctx.addIssue({ code: "custom", message: "Send allowed (the list of open models, or null for no limit), or fastMode on its own.", input: body });
+      return;
+    }
+    for (const field of ["efforts", "userDefaultModel"] as const) {
+      if (body[field] !== undefined) {
+        ctx.addIssue({ code: "custom", path: [field], message: `Send ${field} together with allowed; a fastMode-only update leaves the list, efforts and default model as they are.`, input: body[field] });
+      }
+    }
+  });
 
 /**
  * 指定全局并发上限：`max` 键必须出现——正整数（1–1000）或 "unlimited" 是指定，`null` 是清掉指定（回到环境变量 / 内置默认）；
@@ -187,6 +214,8 @@ export const putProfileBody = z.object({
   model: z.string().min(1).max(PROFILE_FIELD_MAX.model).optional(),
   effort: z.string().min(1).max(PROFILE_FIELD_MAX.effort).optional(),
   access: accessLevel.optional(),
+  // 必须是布尔值：false 是这个角色明确要标准速度（原样存下），省略是沿用执行端的设置——改写时没带就是回到沿用。别的取值整个请求按 400 拒绝。
+  fast: z.boolean().optional(),
   create: z.boolean().optional(),
 });
 

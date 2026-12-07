@@ -104,7 +104,7 @@
   --soft-hover: rgba(17, 17, 17, 0.07);
   --soft-press: rgba(17, 17, 17, 0.1);
   /* 没有圆角体系：全站是直角，不定义任何圆角 token，也不使用 corner-shape。
-     小标记是方块、线端是方头、转动标记是方框里的一道带子；层级靠 1px 发丝线、实色块和 4px 网格建立。
+     小标记是方块、线端是方头、转动标记是 Solving 点阵球（点是方点）；层级靠 1px 发丝线、实色块和 4px 网格建立。
      守卫在 lib/corner-system.test.ts：出现任何圆角声明、--r-* 变量、corner-shape、圆形几何或圆端线帽，测试就会红。 */
   --z-topbar: 20;
   --z-overlay: 100;

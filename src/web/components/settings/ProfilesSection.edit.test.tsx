@@ -119,6 +119,7 @@ describe("设置 · 角色（ProfilesSection）", () => {
     harness: select(row, "harness").value,
     model: select(row, "model").value,
     effort: select(row, "effort").value,
+    fast: select(row, "fast").value,
     access: select(row, "access").value,
   });
   const message = (row: Element): string | undefined => row.querySelector(".prof-msg")?.textContent ?? undefined;
@@ -160,6 +161,32 @@ describe("设置 · 角色（ProfilesSection）", () => {
   // ───────────────────────── 修改：即时生效 ─────────────────────────
 
   describe("修改已有的角色", () => {
+    it("保存 Fast、固定标准和跟随默认三种选择", async () => {
+      show([verify]);
+      const field = select(rowOf("verify"), "fast");
+      for (const [index, value] of ["true", "false", ""].entries()) {
+        await choose(field, value);
+        const body = put.mock.lastCall?.[1];
+        if (value === "") expect(body).not.toHaveProperty("fast");
+        else expect(body?.fast).toBe(value === "true");
+        await respond(index);
+        expect(field.value).toBe(value);
+      }
+    });
+
+    it("禁止 Fast 后仍能把已有的失效角色改回标准", async () => {
+      show([{ ...verify, fast: true }], [info("codex", { fastMode: "disabled" })]);
+      const row = rowOf("verify");
+      const field = select(row, "fast");
+      expect(message(row)).toContain("禁止 Codex 开启 Fast");
+      expect(field.disabled).toBe(false);
+      expect(field.querySelector<HTMLOptionElement>('option[value="true"]')?.disabled).toBe(true);
+      await choose(field, "false");
+      await respond(0);
+      expect(pip(row)).toBe("ready");
+      expect(store.get().profiles.entries[0]?.fast).toBe(false);
+    });
+
     it("换执行端：模型与推理强度回到默认（它们属于原来的执行端），访问权限带着；界面立刻是新值，回执回来前不会弹回", async () => {
       show([verify]);
       const row = rowOf("verify");
@@ -167,10 +194,10 @@ describe("设置 · 角色（ProfilesSection）", () => {
       expect(put).toHaveBeenCalledTimes(1);
       expect(put).toHaveBeenLastCalledWith("verify", { harness: "pi", access: "read_only" });
       // 请求还在路上：界面已经是新值。
-      expect(values(row)).toEqual({ harness: "pi", model: "", effort: "", access: "read_only" });
+      expect(values(row)).toEqual({ harness: "pi", model: "", effort: "", fast: "", access: "read_only" });
 
       await respond(0, { pushFirst: true });
-      expect(values(row)).toEqual({ harness: "pi", model: "", effort: "", access: "read_only" });
+      expect(values(row)).toEqual({ harness: "pi", model: "", effort: "", fast: "", access: "read_only" });
       expect(rows()[0]).toBe(row);
       expect(store.get().profiles.entries).toEqual([{ name: "verify", harness: "pi", access: "read_only" }]);
     });
@@ -241,7 +268,7 @@ describe("设置 · 角色（ProfilesSection）", () => {
       expect(values(rowOf("verify"))).toMatchObject({ access: "full", effort: "low" });
 
       await respond(1);
-      expect(values(rowOf("verify"))).toEqual({ harness: "codex", model: "m-big", effort: "low", access: "full" });
+      expect(values(rowOf("verify"))).toEqual({ harness: "codex", model: "m-big", effort: "low", fast: "", access: "full" });
     });
 
     it("内容读不出来的旧角色：重新选一个执行端就修好了（整条改写，用它原来的名称）", async () => {

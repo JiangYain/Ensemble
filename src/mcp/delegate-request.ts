@@ -27,6 +27,8 @@ export interface DelegateArgs {
   model?: string | undefined;
   effort?: string | undefined;
   access?: AccessLevel | undefined;
+  /** 显式的 Fast 选择：true / false 都是调用方明确给的（false 也要发出去，它能推翻默认或角色里的 true）；没传就是 undefined，请求体里不带这个字段。 */
+  fast?: boolean | undefined;
   context?: ContextItem[] | undefined;
   follows?: string | string[] | undefined;
   allowDuplicate?: boolean | undefined;
@@ -86,6 +88,11 @@ export interface PreparedDelegation {
   parents: ParentChoice;
   /** 自报的对话标识（`declared`）老服务存不了：没有放进 `body.origin.sessionRef`（来源 key 仍在，会话仍按它区分），回执要如实说明。 */
   declaredNotRecorded: boolean;
+  /**
+   * 调用方这次显式传的 `fast`（没传是 undefined）：回执据此说明“这个值来自你的调用”。它只是请求，不是结果：
+   * 会话实际是否以 Fast 运行，只看摘要里执行端回报的 `fast`，回执不拿请求值冒充。能走到这里，说明服务声明了 `fast-mode`（否则已被拒绝）。
+   */
+  fast?: boolean | undefined;
 }
 
 type Supports = (feature: ServiceFeature) => boolean;
@@ -94,7 +101,8 @@ type Supports = (feature: ServiceFeature) => boolean;
  * 在向服务发出委派之前，把参数变成请求。拒绝的先后次序是行为的一部分（哪些由桥在请求之前拒绝、哪些留给服务）：
  *   1. 没有 `harness` 也没有 `profile`——不碰服务；
  *   2. 取全部会话（桥连上服务）；
- *   3. 老服务不认识 `profile`、不认识 `session` 上下文引用——`supports` 只能在上一步之后问；
+ *   3. 老服务不认识 `profile`、不认识 `session` 上下文引用、不认识 `fast`（只在显式传了 `fast` 时才问）、不认识 `agy` 执行端（只在 `harness` 是 `agy` 时才问）——`supports` 只能在上一步之后问；
+ *      这些答案属于“此刻连着的服务”。显式 `fast` 在请求真正发出前还会对实际选定的连接再查一次（见 `fastUnsupportedError`），因为 4–6 步的等待期间，并发的别的请求可能已经把连接换了；
  *   4. 读宿主的 roots；没有 `cwd`（空串与只含空白的也算没有，见下面的 `cwdArgument`）、没有 roots，桥又只能退回插件安装目录或主目录——拒绝；
  *   5. `follows` 超过个数上限、点名了不存在的会话——拒绝；
  *   6. 读宿主对这段对话的记录（前面都通过了才去碰宿主的文件）。
@@ -133,12 +141,14 @@ export async function prepareDelegateRequest(args: DelegateArgs, origin: Origin,
     ...(args.model ? { model: args.model } : {}),
     ...(args.effort ? { effort: args.effort } : {}),
     ...(args.access ? { access: args.access } : {}),
+    // `false` 也要发：它是“显式标准速度”，能推翻默认或角色里的 Fast；只有没传时才不带这个字段（老服务与新服务都收到与以前一模一样的请求体）。
+    ...(args.fast !== undefined ? { fast: args.fast } : {}),
     ...(args.context ? { context: args.context } : {}),
     ...(parentSessionId ? { parentSessionId } : {}),
     ...(parents.recorded.length > 1 ? { parentSessionIds: parents.recorded } : {}),
     ...(args.allowDuplicate ? { allowDuplicate: true } : {}),
   };
-  return { body, cwdSource: directory.source, parents, declaredNotRecorded: chosen.declaredNotRecorded };
+  return { body, cwdSource: directory.source, parents, declaredNotRecorded: chosen.declaredNotRecorded, fast: args.fast };
 }
 
 /**
@@ -169,6 +179,32 @@ function refuseWhatTheServiceCannotDo(args: DelegateArgs, supports: Supports): v
         "Ask the user to restart the Ensemble service, or call `delegate` again with `text` or `file` context instead (`read` the session's result yourself and pass what matters).",
     );
   }
+  // 老服务的校验对未知键只会忽略：`fast: true` 被悄悄丢掉，`fast: false` 也无处落实（它不认识 Fast，更不会去推翻用户自己 Codex 里的全局 Fast），
+  // 会话拿到的是执行端自己的速度设置，和调用方要的未必一样。所以显式传了 `fast`（true 与 false 都算）就在请求之前拦住：不发出委派、不悄悄丢掉约束。
+  // 没传 `fast` 时这里连 `supports` 都不问，请求体里也没有这个字段，老服务照常委派。
+  if (args.fast !== undefined && !supports("fast-mode")) throw fastUnsupportedError(args.fast);
+  // 老服务的校验不认识 `agy` 这个执行端名：整条委派会被拒绝，只回一句枚举校验错误。所以在请求之前就拦住并写明出路；没有任何东西被发出，也没有会话被创建。
+  // 只对 `agy` 才问：其余执行端老服务都认识，行为不变。（拒绝是响亮的，连接中途换成老服务也只会被服务拒绝，不会悄悄丢掉约束，所以发送前不再复查。）
+  if (args.harness === "agy" && !supports("agy-harness")) {
+    throw new BridgeInputError(
+      "The running Ensemble service is older than this plugin and does not know the Antigravity CLI harness (`agy`), so it would reject the delegation. Nothing was sent and no session was started. " +
+        "Ask the user to restart the local Ensemble service so it runs the current version, then call `delegate` again; or choose another harness (call `harnesses` to see what is ready).",
+    );
+  }
+}
+
+/**
+ * 老服务（没声明 `fast-mode`）遇到显式的 `fast`：写给主 Agent 的拒绝，说明出路（请用户重启本地服务，或不带 `fast` 照常委派）。
+ * 这句话有两个出处，措辞只此一份：请求构造时的检查（上面的 `refuseWhatTheServiceCannotDo`），以及发送之前对“实际要发往的那个服务”的再校验
+ * （delegate-tool.ts 传给 `ServiceClient.request` 的 `verifyTarget`：构造请求体之后、发送之前，并发的别的请求可能已经把连接换成了老服务）。
+ * 两处都在请求发出之前，所以“没有发出任何东西、没有会话被创建”在两处都是事实。
+ */
+export function fastUnsupportedError(fast: boolean): BridgeInputError {
+  return new BridgeInputError(
+    `The running Ensemble service is older than this plugin and does not know Fast mode, so it would silently ignore \`fast: ${fast}\`. Nothing was sent and no session was started. ` +
+      "Ask the user to restart the local Ensemble service so it runs the current version, then call `delegate` again; " +
+      "or call `delegate` again without `fast` to delegate now (an older service leaves the speed to the harness's own setting).",
+  );
 }
 
 function chooseDirectory(cwdArgument: string | undefined, roots: HostRoots | undefined, environment: DelegateEnvironment): { cwd: string; source: CwdSource } {
@@ -263,9 +299,11 @@ function chooseOrigin(
     ...(workspace ? { workspace: workspace.path, ...(sourceKnown ? { workspaceSource: workspace.source } : {}) } : {}),
     ...(record.title ? { hostTitle: record.title } : {}),
   };
+  // 老服务的校验只认早先列出的宿主名，遇到 "antigravity" 会拒绝整条委派：降为 "unknown"（保留 hostLabel "Antigravity" 与来源 key），页面照样认出图标。
+  const hostKnown = described.host !== "antigravity" || supports("antigravity-origin-host");
   // 老服务的校验只认 mcp-meta / env / console，遇到 declared 会拒绝整条委派：不发 sessionRef（来源 key 只是字符串，照样按对话区分），并如实告诉主 Agent。
   const declaredNotRecorded = described.sessionRef?.source === "declared" && !supports("declared-session-ref");
-  const sent: Origin = { ...described };
+  const sent: Origin = { ...described, ...(hostKnown ? {} : { host: "unknown" }) };
   if (declaredNotRecorded) delete sent.sessionRef;
   return { sent, declaredNotRecorded };
 }

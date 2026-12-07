@@ -340,10 +340,13 @@
   color: var(--conv-danger);
 }
 
-.q-error > svg,
-.q-sending .spinner {
+.q-error > svg {
   flex: none;
   margin-top: 4px;
+}
+
+.q-sending .spinner {
+  margin-top: 2px;
 }
 
 /* ───────────────────────── 有了结局 ───────────────────────── */

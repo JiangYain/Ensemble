@@ -125,7 +125,7 @@ export function SessionList({ sessions, empty }: SessionListProps): ReactNode {
               <span className="slist-model" data-tip={model}>
                 {simulated ? t("run.simulated") : model}
               </span>
-              {!simulated && effort ? <span className="a-effort">{effort}</span> : null}
+              {!simulated && effort ? <span className="a-effort"><span>{effort}</span></span> : null}
             </div>
             <div className="slist-meta">
               <RowState summary={session} />

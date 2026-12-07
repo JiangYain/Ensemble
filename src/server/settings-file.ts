@@ -3,7 +3,7 @@ import { isConcurrencyValue } from "@shared/concurrency";
 import { isModelId } from "@shared/models";
 import { PROFILE_FIELD_MAX, type ProfileSpec } from "@shared/profiles";
 import type { ConcurrencyValue, RetentionSettings } from "@shared/protocol";
-import type { AccessLevel } from "@shared/types";
+import type { AccessLevel, FastMode } from "@shared/types";
 
 /**
  * settings.json 与内存里的 `SettingsFile` 之间的编解码（读写与提交过程在 settings.ts 的 SettingsStore）。
@@ -12,14 +12,19 @@ import type { AccessLevel } from "@shared/types";
  *
  * 解码的共同原则：认不出的东西原样留着、写回时原样写出，不会因为这一版不认识、或者局部损坏就被抹掉——
  * - 顶层认不出的键进 `rest`；执行端、角色、留存条目里认不出的字段留在条目自己的 `value` 里；
- * - 条目整个不合格，或并发上限、留存这两项的值不合格：存成 `{ ok: false, value }`，`value` 是文件里的原值，读者看到的是“无效”；
+ * - 条目或顶层可选设置不合格：存成 `{ ok: false, value }`，`value` 是文件里的原值，读者看到的是“无效”；
  * - 只有整份文件无法使用（不是合法的 JSON、不是对象、版本不认识、harnesses 或 profiles 不是对象）才整体拒绝，
  *   由调用方留着原文件，不拿一份空设置去覆盖用户的文件。
  */
 
 export type Efforts = Record<string, string[]>;
-export type HarnessSettings = Record<string, unknown> & { allowedModels?: string[]; allowedEfforts?: Efforts; userDefaultModel?: string };
-export type StoredEntry = { ok: true; value: HarnessSettings } | { ok: false; value: unknown };
+/**
+ * Fast 策略在文件里的样子：没写＝off（标准速度、仍允许按次选择），所以文件里只会有 on 或 disabled。
+ * 手写的 "off" 读进来就规整掉、下一次写盘不再出现（与档位的空映射同一个处理）。
+ */
+export type StoredFastMode = Exclude<FastMode, "off">;
+export type HarnessSettings = Record<string, unknown> & { allowedModels?: string[]; allowedEfforts?: Efforts; userDefaultModel?: string; fastMode?: StoredFastMode };
+export type StoredEntry = { ok: true; value: HarnessSettings; explicitOff?: true } | { ok: false; value: unknown };
 export type Entries = Map<string, StoredEntry>;
 /** 角色条目：认得的字段按类型留着、认不出的字段原样保留；整条不合格的原样留着，读者看到的是“无效”。 */
 export type ProfileFields = Record<string, unknown> & ProfileSpec;
@@ -30,9 +35,10 @@ export type StoredConcurrency = { ok: true; value: ConcurrencyValue } | { ok: fa
 /** 留存策略在文件里的样子：认得的两项按取值留着、认不出的字段原样保留；整个值不合格的原样留着，读者看到的是“关闭”。 */
 export type RetentionFields = Record<string, unknown> & RetentionSettings;
 export type StoredRetention = { ok: true; value: RetentionFields } | { ok: false; value: unknown };
+type StoredCodexConfigOverrides = { ok: true; value: readonly string[] } | { ok: false; value: unknown };
 
 /**
- * 文件的全部内容：整份读入、整份写回，每次写盘都基于内存里最近一次落盘的整份（不重新读盘）——所以改执行端的设置不会带丢角色，反过来也一样。
+ * 文件的全部内容：整份读入、整份写回。提交以最近一次落盘的设置为基线，并带回盘上最新的 Codex 覆盖项。
  * `rest` 是这一版不认识的顶层键，原样存、原样写回。
  */
 export interface SettingsFile {
@@ -42,12 +48,13 @@ export interface SettingsFile {
   maxConcurrentRuns?: StoredConcurrency;
   /** 没有这一项（undefined）＝文件里没有 retention 这个键（留存关闭）。 */
   retention?: StoredRetention;
+  codexConfigOverrides?: StoredCodexConfigOverrides;
   rest: ReadonlyMap<string, unknown>;
 }
 
 const VERSION = 1;
 /** 这一版认得的顶层键；其余的进 `rest`。 */
-const KNOWN_TOP_LEVEL: ReadonlySet<string> = new Set(["version", "harnesses", "profiles", "maxConcurrentRuns", "retention"]);
+const KNOWN_TOP_LEVEL: ReadonlySet<string> = new Set(["version", "harnesses", "profiles", "maxConcurrentRuns", "retention", "codexConfigOverrides"]);
 
 /** 没有文件时的设置：什么都没有指定（与只有 `{ "version": 1 }` 的文件解出来的一样）。每次返回新的一份，调用方各拿各的。 */
 export function emptyFile(): SettingsFile {
@@ -67,6 +74,13 @@ export function isBounded(value: unknown, max: number): value is string {
 
 export function isAccessLevel(value: unknown): value is AccessLevel {
   return value === "full" || value === "read_only";
+}
+
+/** 与 FastMode 的取值一一对应：写成 Record，FastMode 增减取值时这里编译不过，不会悄悄漏掉一个。 */
+const FAST_MODES: Readonly<Record<FastMode, true>> = { off: true, on: true, disabled: true };
+
+export function isFastMode(value: unknown): value is FastMode {
+  return typeof value === "string" && Object.hasOwn(FAST_MODES, value);
 }
 
 /**
@@ -91,7 +105,7 @@ export function normalizeEfforts(value: unknown): Efforts | undefined | "invalid
 export function parseHarness(value: unknown): StoredEntry {
   const entry = asObject(value);
   if (!entry) return { ok: false, value };
-  const { allowedModels, allowedEfforts, userDefaultModel, ...fields } = entry;
+  const { allowedModels, allowedEfforts, userDefaultModel, fastMode, ...fields } = entry;
   const settings: HarnessSettings = { ...fields };
   if (userDefaultModel !== undefined) {
     if (!isModelId(userDefaultModel)) return { ok: false, value };
@@ -106,18 +120,39 @@ export function parseHarness(value: unknown): StoredEntry {
     if (efforts === "invalid") return { ok: false, value };
     if (efforts !== undefined) settings.allowedEfforts = efforts;
   }
-  return { ok: true, value: settings };
+  // 写了就必须是三个取值之一（含 null、布尔、大小写不对的写法都算无效，整条标为无效、留着原值）；"off" 等于没写，不留。
+  if (fastMode !== undefined) {
+    if (!isFastMode(fastMode)) return { ok: false, value };
+    if (fastMode !== "off") settings.fastMode = fastMode;
+  }
+  return { ok: true, value: settings, ...(fastMode === "off" ? { explicitOff: true as const } : {}) };
 }
 
-/** 文件里的一条角色：执行端必须是合格文本；模型、强度、访问权限没有就是“不固定”，写了就必须合格，否则整条无效（交给用户改好或删掉）。 */
+/** 第一次保存时删掉文件里手写的默认策略。保留其它字段，只有空壳才移除执行端。 */
+export function cleanFastDefaults(entries: Entries): Entries {
+  let cleaned: Entries | undefined;
+  for (const [id, entry] of entries) {
+    if (!entry.ok || !entry.explicitOff) continue;
+    cleaned ??= new Map(entries);
+    if (Object.keys(entry.value).length) cleaned.set(id, { ok: true, value: entry.value });
+    else cleaned.delete(id);
+  }
+  return cleaned ?? entries;
+}
+
+/**
+ * 文件里的一条角色：执行端必须是合格文本；模型、强度、访问权限、fast 没有就是“不固定”（fast 是“沿用执行端设置的默认”），
+ * 写了就必须合格，否则整条无效（交给用户改好或删掉）。`fast: false` 是用户明确选的“标准速度”，原样留着，与没写不同。
+ */
 export function parseProfile(value: unknown): StoredProfile {
   const entry = asObject(value);
   if (!entry) return { ok: false, value };
-  const { harness, model, effort, access, ...fields } = entry;
+  const { harness, model, effort, access, fast, ...fields } = entry;
   if (!isBounded(harness, PROFILE_FIELD_MAX.harness)) return { ok: false, value };
   if (model !== undefined && !isBounded(model, PROFILE_FIELD_MAX.model)) return { ok: false, value };
   if (effort !== undefined && !isBounded(effort, PROFILE_FIELD_MAX.effort)) return { ok: false, value };
   if (access !== undefined && !isAccessLevel(access)) return { ok: false, value };
+  if (fast !== undefined && typeof fast !== "boolean") return { ok: false, value };
   return {
     ok: true,
     value: {
@@ -125,6 +160,7 @@ export function parseProfile(value: unknown): StoredProfile {
       ...(model === undefined ? {} : { model }),
       ...(effort === undefined ? {} : { effort }),
       ...(access === undefined ? {} : { access }),
+      ...(fast === undefined ? {} : { fast }),
       ...fields,
     },
   };
@@ -152,6 +188,17 @@ export function parseRetention(value: unknown): StoredRetention {
   return { ok: true, value: { keepDays: keepDays as number | null, keepCount: keepCount as number | null, ...fields } };
 }
 
+function parseCodexConfigOverrides(value: unknown): StoredCodexConfigOverrides {
+  // Each item is one argv value. Codex interprets the key and the TOML value.
+  if (!Array.isArray(value) || value.length > 16 || !value.every((entry): entry is string => {
+    if (typeof entry !== "string" || entry.length > 512 || /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(entry)) return false;
+    const equals = entry.indexOf("=");
+    const key = equals > 0 ? entry.slice(0, equals).trim() : "";
+    return key.length > 0 && !key.startsWith("-");
+  })) return { ok: false, value };
+  return { ok: true, value };
+}
+
 export type ParsedFile = { ok: true; data: SettingsFile } | { ok: false; reason: string };
 
 export function parseFile(raw: string): ParsedFile {
@@ -173,6 +220,7 @@ export function parseFile(raw: string): ParsedFile {
   const maxConcurrentRuns = file["maxConcurrentRuns"];
   // 留存策略同理：值不合格只把这一项记为无效（按“关闭”处理），其余设置照常。
   const retention = file["retention"];
+  const codexConfigOverrides = file["codexConfigOverrides"];
   return {
     ok: true,
     data: {
@@ -180,6 +228,7 @@ export function parseFile(raw: string): ParsedFile {
       profiles: new Map(Object.entries(profiles).map(([name, entry]) => [name, parseProfile(entry)])),
       ...(maxConcurrentRuns === undefined ? {} : { maxConcurrentRuns: parseConcurrency(maxConcurrentRuns) }),
       ...(retention === undefined ? {} : { retention: parseRetention(retention) }),
+      ...(codexConfigOverrides === undefined ? {} : { codexConfigOverrides: parseCodexConfigOverrides(codexConfigOverrides) }),
       rest: new Map(Object.entries(file).filter(([key]) => !KNOWN_TOP_LEVEL.has(key))),
     },
   };
@@ -188,10 +237,10 @@ export function parseFile(raw: string): ParsedFile {
 // ───────────────────────── 编码 ─────────────────────────
 
 /**
- * 写回的整份内容：顶层键的顺序固定为 version、harnesses、profiles（有才写）、maxConcurrentRuns（有才写）、retention（有才写）、其余原样。
+ * 写回的整份内容：先写 version、harnesses 和已指定的顶层设置，其余照原样写回。
  * 用键值对数组再 Object.fromEntries 构造：角色名、执行端 id 都可能叫 `__proto__` 或 `constructor`，直接给对象赋值会出事。
  */
-export function serialize({ harnesses, profiles, maxConcurrentRuns, retention, rest }: SettingsFile): Record<string, unknown> {
+export function serialize({ harnesses, profiles, maxConcurrentRuns, retention, codexConfigOverrides, rest }: SettingsFile): Record<string, unknown> {
   const pairs: Array<[string, unknown]> = [
     ["version", VERSION],
     ["harnesses", Object.fromEntries([...harnesses].map(([id, entry]) => [id, entry.value]))],
@@ -199,6 +248,7 @@ export function serialize({ harnesses, profiles, maxConcurrentRuns, retention, r
   if (profiles.size > 0) pairs.push(["profiles", Object.fromEntries([...profiles].map(([name, entry]) => [name, entry.value]))]);
   if (maxConcurrentRuns !== undefined) pairs.push(["maxConcurrentRuns", maxConcurrentRuns.value]);
   if (retention !== undefined) pairs.push(["retention", retention.value]);
+  if (codexConfigOverrides !== undefined) pairs.push(["codexConfigOverrides", codexConfigOverrides.value]);
   pairs.push(...rest);
   return Object.fromEntries(pairs);
 }

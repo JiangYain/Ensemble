@@ -11,7 +11,7 @@ import {
   type HandoffSample,
   type SessionContextItem,
 } from "./handoff";
-import { changed, fail, finish, say, startRun } from "./handoff.fixtures";
+import { changed, fail, finish, queueRun, say, startRun, stream } from "./handoff.fixtures";
 import { EventLog } from "./testing";
 import type { ContextItem } from "./types";
 
@@ -173,15 +173,17 @@ describe("extractHandoff：最终回答", () => {
   it("按运行序号而不是到达先后选取", () => {
     const log = new EventLog();
     log.created();
-    // 序号 2 的运行先排队、先出文字；序号 1 的后到。
+    // 序号 2 的运行先排队、先出文字；序号 1 的后到。两次运行都结束了：没结束的运行走的是“取样时还在进行”的规则（见下面一组）。
     log.message("msg_b", "follow_up", "b");
     log.run("run_b", 2, "msg_b", "follow_up");
     log.startRun("run_b");
     say(log, "run_b", "item_0", "From run two", "final");
+    finish(log, "run_b");
     log.message("msg_a", "task", "a");
     log.run("run_a", 1, "msg_a", "task");
     log.startRun("run_a");
     say(log, "run_a", "item_0", "From run one", "final");
+    finish(log, "run_a");
 
     const out = extractHandoff(log.events);
     expect(out.answer).toEqual({ found: true, label: "final", runIndex: 2, text: "From run two" });
@@ -205,6 +207,217 @@ describe("extractHandoff：最终回答", () => {
     finish(log, "run_1");
 
     expect(extractHandoff(log.events).answer).toEqual({ found: false, reason: "no_text" });
+  });
+});
+
+/**
+ * 取样时上游还在进行（排队 / 启动 / 运行中）：交出去的是“截至此刻已经记录”的部分，不是定稿。
+ * 规则只在“最近一次写过非过程说明文字的运行还没有结束”时生效；已经结束（完成 / 失败 / 取消）的运行不走它，
+ * 所以“已结束的多轮会话里，最近一个 final 优先于更晚的未标记文字”的契约不变（见上面几组与本组的对照）。
+ */
+describe("extractHandoff：取样时上游还在进行", () => {
+  it("单轮、运行中：已经写下的未标记文字就是可取的部分，标 unlabeled 并带 inProgress；同一条的增量拼在一起，逐字不动", () => {
+    const log = new EventLog();
+    log.created();
+    startRun(log, "run_1", 1);
+    stream(log, "run_1", "m", "Half of the sen");
+    stream(log, "run_1", "m", "  tence, and\n");
+
+    expect(extractHandoff(log.events)).toEqual({
+      runs: [{ index: 1, status: "running" }],
+      answer: { found: true, label: "unlabeled", runIndex: 1, text: "Half of the sen  tence, and\n", inProgress: true },
+      files: [],
+      failure: undefined,
+    });
+  });
+
+  it("执行端已经把运行中的这段标成 final（Codex 知道阶段时就这样）：label 是 final，仍带 inProgress——它可能还没写完", () => {
+    const log = new EventLog();
+    log.created();
+    startRun(log, "run_1", 1);
+    stream(log, "run_1", "m", "Conclusion: ", "final");
+    stream(log, "run_1", "m", "the parser is fi");
+
+    expect(extractHandoff(log.events).answer).toEqual({ found: true, label: "final", runIndex: 1, text: "Conclusion: the parser is fi", inProgress: true });
+  });
+
+  it("运行中取最后一条：结束过的和还在流式输出的都算；final 比它更晚的未标记文字优先；过程说明不算", () => {
+    const log = new EventLog();
+    log.created();
+    startRun(log, "run_1", 1);
+    say(log, "run_1", "a", "First thought");
+    stream(log, "run_1", "b", "Second, still goi");
+    say(log, "run_1", "c", "Looking around", "commentary");
+    expect(extractHandoff(log.events).answer).toEqual({ found: true, label: "unlabeled", runIndex: 1, text: "Second, still goi", inProgress: true });
+
+    say(log, "run_1", "d", "Result so far", "final");
+    stream(log, "run_1", "e", "and a trailing no");
+    expect(extractHandoff(log.events).answer).toEqual({ found: true, label: "final", runIndex: 1, text: "Result so far", inProgress: true });
+  });
+
+  it("运行中但还没有可取的文字：照旧说明原因，没有 inProgress（没有东西可标）", () => {
+    const log = new EventLog();
+    log.created();
+    startRun(log, "run_1", 1);
+    expect(extractHandoff(log.events).answer).toEqual({ found: false, reason: "no_text" });
+
+    say(log, "run_1", "c", "Looking around", "commentary");
+    expect(extractHandoff(log.events).answer).toEqual({ found: false, reason: "no_final" });
+
+    stream(log, "run_1", "blank", "   \n");
+    expect(extractHandoff(log.events).answer).toEqual({ found: false, reason: "no_final" });
+  });
+
+  it("多轮：第 1 轮已结束并标过 final，第 2 轮正在写未标记的文字——取第 2 轮已写下的部分，并告知第 1 轮有最终回答没有被取", () => {
+    const log = new EventLog();
+    log.created();
+    startRun(log, "run_1", 1);
+    say(log, "run_1", "item_0", "Run one conclusion", "final");
+    finish(log, "run_1");
+    startRun(log, "run_2", 2);
+    stream(log, "run_2", "item_0", "Run two, so far");
+
+    expect(extractHandoff(log.events)).toEqual({
+      runs: [{ index: 1, status: "completed" }, { index: 2, status: "running" }],
+      answer: { found: true, label: "unlabeled", runIndex: 2, text: "Run two, so far", inProgress: true, earlierFinal: { runIndex: 1 } },
+      files: [],
+      failure: undefined,
+    });
+  });
+
+  it("同一份日志只差第 2 轮的一个 run.completed：没结束时取它已写下的部分，结束后回到“最近的 final 优先”——已结束会话的契约不变", () => {
+    const log = new EventLog();
+    log.created();
+    startRun(log, "run_1", 1);
+    say(log, "run_1", "item_0", "Run one conclusion", "final");
+    finish(log, "run_1");
+    startRun(log, "run_2", 2);
+    stream(log, "run_2", "item_0", "Some later chatter");
+    expect(extractHandoff(log.events).answer).toMatchObject({ found: true, runIndex: 2, inProgress: true, earlierFinal: { runIndex: 1 } });
+
+    finish(log, "run_2");
+    expect(extractHandoff(log.events).answer).toEqual({
+      found: true,
+      label: "final",
+      runIndex: 1,
+      text: "Run one conclusion",
+      latest: { index: 2, status: "completed" },
+    });
+  });
+
+  it.each([
+    ["failed", (log: EventLog) => fail(log, "run_2", "executor_exit", "Process exited with code 1")],
+    ["cancelled", (log: EventLog) => log.push({ kind: "run.cancelled", data: {} }, { runId: "run_2" })],
+  ])("最新一次运行以 %s 结束、留下了半截未标记的文字：它已经结束，不走“进行中”的规则，仍是更早的 final 优先", (status, end) => {
+    const log = new EventLog();
+    log.created();
+    startRun(log, "run_1", 1);
+    say(log, "run_1", "item_0", "Run one conclusion", "final");
+    finish(log, "run_1");
+    startRun(log, "run_2", 2);
+    stream(log, "run_2", "item_0", "Half-wri");
+    end(log);
+
+    expect(extractHandoff(log.events).answer).toEqual({
+      found: true,
+      label: "final",
+      runIndex: 1,
+      text: "Run one conclusion",
+      latest: { index: 2, status },
+    });
+  });
+
+  it("第 2 轮标了 final：取它，更早一轮的 final 不必交代（取的本身就是新的定稿）", () => {
+    const log = new EventLog();
+    log.created();
+    startRun(log, "run_1", 1);
+    say(log, "run_1", "item_0", "Run one conclusion", "final");
+    finish(log, "run_1");
+    startRun(log, "run_2", 2);
+    stream(log, "run_2", "item_0", "Run two conclusion", "final");
+
+    expect(extractHandoff(log.events).answer).toEqual({ found: true, label: "final", runIndex: 2, text: "Run two conclusion", inProgress: true });
+  });
+
+  it("更早的运行没有 final（只有未标记的文字，或失败了没有文字）：不写 earlierFinal", () => {
+    const log = new EventLog();
+    log.created();
+    startRun(log, "run_1", 1);
+    say(log, "run_1", "item_0", "Run one wrote this");
+    finish(log, "run_1");
+    startRun(log, "run_2", 2);
+    stream(log, "run_2", "item_0", "Run two so far");
+    expect(extractHandoff(log.events).answer).toEqual({ found: true, label: "unlabeled", runIndex: 2, text: "Run two so far", inProgress: true });
+
+    const failedFirst = new EventLog();
+    failedFirst.created();
+    startRun(failedFirst, "run_1", 1);
+    fail(failedFirst, "run_1", "executor_exit", "boom");
+    startRun(failedFirst, "run_2", 2);
+    stream(failedFirst, "run_2", "item_0", "Retrying, so far");
+    expect(extractHandoff(failedFirst.events).answer).toEqual({ found: true, label: "unlabeled", runIndex: 2, text: "Retrying, so far", inProgress: true });
+  });
+
+  it.each([
+    ["queued", (log: EventLog) => queueRun(log, "run_2", 2)],
+    [
+      "starting",
+      (log: EventLog) => {
+        queueRun(log, "run_2", 2);
+        log.push({ kind: "run.starting", data: {} }, { runId: "run_2" });
+      },
+    ],
+    ["running", (log: EventLog) => startRun(log, "run_2", 2)],
+  ])("最新一次运行（%s）还没写出可取的文字：取更早一次已经结束的运行的最终回答，latest 写明它此刻的状态，不带 inProgress", (status, open) => {
+    const log = new EventLog();
+    log.created();
+    startRun(log, "run_1", 1);
+    say(log, "run_1", "item_0", "Run one conclusion", "final");
+    finish(log, "run_1");
+    open(log);
+
+    expect(extractHandoff(log.events).answer).toEqual({
+      found: true,
+      label: "final",
+      runIndex: 1,
+      text: "Run one conclusion",
+      latest: { index: 2, status },
+    });
+  });
+
+  it("最新一次运行只有过程说明：同样取更早一次已经结束的最终回答，不把过程说明当成“已写下的部分”", () => {
+    const log = new EventLog();
+    log.created();
+    startRun(log, "run_1", 1);
+    say(log, "run_1", "item_0", "Run one conclusion", "final");
+    finish(log, "run_1");
+    startRun(log, "run_2", 2);
+    say(log, "run_2", "item_0", "Reading the code first", "commentary");
+
+    expect(extractHandoff(log.events).answer).toEqual({
+      found: true,
+      label: "final",
+      runIndex: 1,
+      text: "Run one conclusion",
+      latest: { index: 2, status: "running" },
+    });
+  });
+
+  it("后面还排着更新的一次运行：取正在写的这一次，latest 写明排队的那一次", () => {
+    const log = new EventLog();
+    log.created();
+    startRun(log, "run_1", 1);
+    stream(log, "run_1", "item_0", "Run one, so far");
+    queueRun(log, "run_2", 2);
+
+    expect(extractHandoff(log.events).answer).toEqual({
+      found: true,
+      label: "unlabeled",
+      runIndex: 1,
+      text: "Run one, so far",
+      latest: { index: 2, status: "queued" },
+      inProgress: true,
+    });
   });
 });
 

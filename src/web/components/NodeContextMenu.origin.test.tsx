@@ -10,6 +10,7 @@ import { SceneEngine } from "../scene/engine";
 import { originNodeId } from "../scene/layout";
 import { NodeContextMenu } from "./NodeContextMenu";
 import { OriginNode } from "./OriginNode";
+import { positionedMenu } from "./NodeContextMenu.fixtures";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -165,11 +166,11 @@ describe("来源（Main Agent）节点的右键菜单", () => {
     contextMenuNode.set({ nodeId: undefined });
   });
 
-  it("在来源卡上右键：拦下原生菜单，菜单只有一项“隐藏相关节点”，数的是它名下整棵树（含嵌套的）", () => {
+  it("在来源卡上右键：拦下原生菜单，菜单只有一项“隐藏相关节点”，数的是它名下整棵树（含嵌套的）", async () => {
     const event = contextmenu(scene.origin("o"), { clientX: 333, clientY: 222 });
     expect(event.defaultPrevented).toBe(true);
     expect(menuEl().getAttribute("aria-label")).toBe("Main Agent 操作");
-    expect(menuEl().style.left).toBe("333px");
+    expect((await positionedMenu()).style.left).toBe("333px");
     // o 名下是 o_1、o_2 和挂在 o_2 下的嵌套会话 o_kid（它自己的 origin 是别的，也算 o 的）。
     expect(items()).toEqual(["隐藏相关节点（3 个会话）"]);
     expect(itemNamed(/隐藏相关节点/).querySelector("svg path")?.getAttribute("d")).toBeTruthy();
@@ -237,14 +238,15 @@ describe("来源（Main Agent）节点的右键菜单", () => {
     expect(scene.origin("o").hasAttribute("data-menu-open")).toBe(false);
   });
 
-  it("键盘：来源卡上按 ContextMenu 键或 Shift+F10 打开同一个菜单，放在卡片左上角偏内；Esc 回到卡片", () => {
+  it("键盘：来源卡上按 ContextMenu 键或 Shift+F10 打开同一个菜单，放在卡片左上角偏内；Esc 回到卡片", async () => {
     const node = scene.origin("o");
     node.focus();
     press("ContextMenu", {}, node);
     const event = contextmenu(node, { button: 0, clientX: 0, clientY: 0 });
     expect(event.defaultPrevented).toBe(true);
-    expect(Number.parseFloat(menuEl().style.left)).toBe(100 + 14);
-    expect(Number.parseFloat(menuEl().style.top)).toBe(200 + 14);
+    const menu = await positionedMenu();
+    expect(Number.parseFloat(menu.style.left)).toBe(100 + 14);
+    expect(Number.parseFloat(menu.style.top)).toBe(200 + 14);
     expect(document.activeElement).toBe(itemNamed(/隐藏相关节点/));
     press("Escape");
     expect(document.activeElement).toBe(node);

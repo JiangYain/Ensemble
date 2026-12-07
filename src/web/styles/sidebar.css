@@ -344,30 +344,31 @@ a.ctx-path:hover {
 }
 
 /* ───────────────────────── 用量环 ─────────────────────────
-   方环，一周 = 全部 token。从上边中点出发，四段按顺时针由浅到深：缓存命中 → 新输入 → 推理 → 其余输出。
-   单色灰阶，不引入新的强调色（朱砂留给“正在进行”）。 */
+   圆环，一周 = 全部 token。从 12 点钟出发，四段按顺时针由浅到深：缓存命中 → 新输入 → 推理 → 其余输出。
+   弧段和图例色块共用从 --teal 派生的朱砂色阶。缓存色较浅、饱和度较低，输入和输出用更深的颜色。 */
 
 .usage {
+  --usage-dim-opacity: 0.94;
   display: grid;
   grid-template-columns: 96px minmax(0, 1fr);
   align-items: center;
-  gap: 18px;
+  gap: 16px;
 }
 
 .usage [data-seg="cached"] {
-  --seg: #d6d6d6;
+  --seg: color-mix(in srgb, var(--teal) 24%, var(--text-4));
 }
 
 .usage [data-seg="input"] {
-  --seg: #a0a0a0;
+  --seg: color-mix(in srgb, var(--teal) 81%, var(--text));
 }
 
 .usage [data-seg="reasoning"] {
-  --seg: #686868;
+  --seg: color-mix(in srgb, var(--teal) 48%, var(--text));
 }
 
 .usage [data-seg="output"] {
-  --seg: #171717;
+  --seg: color-mix(in srgb, var(--teal) 11%, var(--text));
 }
 
 .usage-figure {
@@ -382,20 +383,17 @@ a.ctx-path:hover {
 }
 
 .usage-seg {
-  /* 每一段是同一条方形路径上的一截虚线：两端是平头、拐角是尖角（miter）；段与段之间的缺口靠 dasharray 留出，缺口不落在拐角上（lib/usage.ts 的 clearCorners）。 */
-  stroke-linecap: butt;
-  stroke-linejoin: miter;
   stroke: var(--seg);
-  /* 只在入场的那一刻从 0 长出来；之后数据变化走 transition，所以用 backwards 而不是 both。 */
-  animation: usage-draw calc(var(--dur) * 3.5) var(--ease-out) backwards;
-  transition:
-    stroke-dasharray calc(var(--dur) * 3) var(--ease-out),
-    stroke-dashoffset calc(var(--dur) * 3) var(--ease-out),
-    opacity var(--dur) var(--ease-out);
 }
 
-.usage-seg[data-dim] {
-  opacity: 0.18;
+.usage[data-hot] .usage-seg:not([data-dim]) {
+  stroke-width: 8px;
+}
+
+/* 淡化只作用在弧段和色块，保留图例文字的对比度。 */
+.usage-seg[data-dim],
+.usage[data-hot] .usage-row:not([data-active]) .usage-swatch {
+  opacity: var(--usage-dim-opacity);
 }
 
 @keyframes usage-draw {
@@ -404,10 +402,10 @@ a.ctx-path:hover {
   }
 }
 
-/* 中心留给总量；比环的内框（78px 见方）小一圈，免得挡住环上的悬停。 */
+/* 总量的 64×36px 悬停区落在内圆里，给弧段留出完整的命中范围。 */
 .usage-total {
   position: absolute;
-  inset: 12px;
+  inset: 30px 16px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -434,7 +432,6 @@ a.ctx-path:hover {
 .usage-legend {
   display: flex;
   flex-direction: column;
-  gap: 2px;
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -443,22 +440,47 @@ a.ctx-path:hover {
 
 .usage-row {
   display: grid;
-  grid-template-columns: 8px minmax(0, 1fr) auto;
+  grid-template-columns: 12px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 9px;
-  min-height: 22px;
-  padding-bottom: 1px;
-  transition: opacity var(--dur) var(--ease-out);
+  gap: 8px;
+  min-height: 24px;
+  padding: 0 4px 1px;
 }
 
-.usage[data-hot] .usage-row:not([data-active]) {
-  opacity: 0.42;
+.usage-row[data-active] {
+  background: var(--soft);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .usage-seg {
+    /* 首次显示时描边才从 0 长出来，之后的数据变化走 transition。 */
+    animation: usage-draw calc(var(--dur) * 3.5) var(--ease-out) backwards;
+    transition:
+      stroke-dasharray calc(var(--dur) * 3) var(--ease-out),
+      stroke-dashoffset calc(var(--dur) * 3) var(--ease-out),
+      opacity var(--dur) var(--ease-out),
+      stroke-width var(--dur-fast) var(--ease-out);
+  }
+
+  .usage-row {
+    transition: background-color var(--dur-fast) var(--ease-out);
+  }
+
+  .usage-swatch {
+    transition: opacity var(--dur) var(--ease-out);
+  }
 }
 
 .usage-swatch {
-  width: 8px;
-  height: 8px;
+  width: 12px;
+  height: 12px;
   background: var(--seg);
+}
+
+@media print {
+  .usage-swatch {
+    print-color-adjust: exact;
+  }
 }
 
 .usage-label {
@@ -474,40 +496,210 @@ a.ctx-path:hover {
   font-size: 12.5px;
 }
 
-/* 费用、上下文占用不属于 token 构成，用一条细线和环分开。 */
+/* 费用、上下文占用不属于 token 构成，用一条细线和环分开；键值列与下方“速度”栏共用 84px + 10px 轴线。 */
 .usage + .kvs {
   margin-top: 6px;
   padding-top: 14px;
   border-top: 1px solid var(--line);
 }
 
+.panel-stack > .section > .section-body > .kvs--tight .kv {
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 10px;
+}
+
+/* ───────────────────────── 速度栏 ─────────────────────────
+   首次响应、首字、输出速率三行沿用 .kvs 键值行，和“信息”页是同一套版式；数字等宽（.num），单位另起一层淡色。
+   没有读数的地方写一条淡色短线，不写 0——“没有”和“零”不是一回事。
+   有多次运行时，最近一次在上面，各次运行收在一个可展开的小表里：运行 ｜ 首次响应 ｜ 首字 ｜ tok/s 四列对齐，数字靠右，最近一次淡灰底。 */
+.kvs--speed {
+  gap: 9px;
+}
+
+.kvs--speed .kv:focus-visible,
+.speed-run:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.speed-caption {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.speed-unit {
+  margin-left: 4px;
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+
+.speed-nil {
+  color: var(--text-4);
+}
+
+.speed-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  min-height: 24px;
+  padding: 0;
+  color: var(--text-3);
+  font-size: 12px;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+.speed-toggle:hover {
+  color: var(--text);
+}
+
+.speed-chevron {
+  flex: none;
+  color: var(--text-4);
+  transition: transform var(--dur) var(--ease-out);
+}
+
+.speed-toggle[aria-expanded="true"] .speed-chevron {
+  transform: rotate(90deg);
+}
+
+.speed-runs {
+  display: flex;
+  flex-direction: column;
+}
+
+.speed-run {
+  display: grid;
+  grid-template-columns: 28px repeat(3, minmax(0, 1fr));
+  align-items: baseline;
+  column-gap: 8px;
+  min-height: 26px;
+  padding: 4px 4px 5px;
+  font-size: 12.5px;
+}
+
+.speed-run > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.speed-run > :not(:first-child) {
+  text-align: right;
+}
+
+.speed-run--head {
+  min-height: 24px;
+  padding-block: 2px 4px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+/* 整体一行：标签占前三列，只在最后一列给出合起来的速率。 */
+.speed-run--total {
+  border-top: 1px solid var(--line);
+}
+
+.speed-run--total > :first-child {
+  grid-column: 1 / span 3;
+}
+
+.speed-run[data-current] {
+  background: var(--soft);
+}
+
+.speed-more {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+
 /* ───────────────────────── 执行端卡片（设置窗口内） ───────────────────────── */
 
 /*
- * 执行端是一张表：外框一圈 --line-strong，卡与卡之间一条 --line；卡里的头、设置提示、各分区之间同样是一条 --line，相邻的块共用一条线。
- * 外圈只有 .hlist 的一圈线，卡自己不画外框。
- * 头部与下面的模型行共用同一组列（见 overlays.css 开头的版式说明）：徽标 40 ｜ 名称 1fr ｜ 状态 --col-status ｜ 箭头 16，行的左右内缩 --pad，列间距 --gutter。
+ * 执行端是一列卡，不套外框：卡与卡之间只有一条最浅的 --line，且只画在文字的两条边线之间（左右各缩进 --pad）；卡里的头、设置提示、各分区之间不画线，靠留白分开。
+ * 列向两侧各探出 --pad：悬停的灰底比文字宽出一圈，徽标与文字仍落在正文 40 的轴上（见 overlays.css 开头的版式说明）。
+ * 头部与下面的模型行共用同一组列：徽标 40 ｜ 名称 1fr ｜ 状态 --col-status ｜ 箭头 16，行的左右内缩 --pad，列间距 --gutter。
  */
 .hlist {
-  box-shadow: 0 0 0 1px var(--line-strong);
+  margin: 0 calc(-1 * var(--pad, 16px));
 }
 
 .hcard {
+  position: relative;
   display: flex;
   flex-direction: column;
   background: var(--card);
+  transition: background-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 
-.hcard + .hcard {
-  border-top: 1px solid var(--line);
+.hcard + .hcard::before {
+  position: absolute;
+  top: 0;
+  right: var(--pad, 16px);
+  left: var(--pad, 16px);
+  z-index: 1;
+  height: 1px;
+  background: var(--line);
+  content: "";
+  pointer-events: none;
+}
+
+/* 展开的卡底下多留 16：与下一张卡之间有一口气，而不是贴着那条线。 */
+.hcard[data-open] {
+  padding-bottom: 16px;
 }
 
 .hcard[data-status="unavailable"] .harness-tile {
   opacity: 0.55;
 }
 
+.hcard-header-row {
+  position: relative;
+}
+
+.hcard-grip {
+  position: absolute;
+  inset-inline-start: calc(var(--pad, 16px) - 24px);
+  inset-block-start: 50%;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 36px;
+  translate: 0 -50%;
+  color: var(--text-3);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  transition: opacity var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.hcard-grip::before {
+  width: 8px;
+  height: 12px;
+  background: radial-gradient(circle at 2px 2px, currentColor 1px, transparent 1.25px) 0 0 / 4px 4px;
+  content: "";
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hcard-grip { opacity: 0; }
+  .hcard-header-row:hover .hcard-grip,
+  .hcard-header-row:focus-within .hcard-grip,
+  .hcard[data-dragging] .hcard-grip { opacity: 1; }
+}
+
+.hcard-grip:is(:hover, :focus-visible, [aria-expanded="true"]) { color: var(--text); }
+.hcard-grip:focus-visible { outline-offset: -2px; }
+.hlist[data-sorting] { isolation: isolate; cursor: grabbing; }
+.hcard[data-dragging] { z-index: 2; background: var(--card-hover); box-shadow: 0 2px 8px rgb(0 0 0 / 5%); }
+.hcard[data-dragging] .hcard-grip { cursor: grabbing; }
+
 /*
- * 头部是整条开合钮，通栏、不缩进：悬停的底色铺满整行；行高 64 = 徽标 40 + 上下各 12。徽标、名称、状态、箭头各占一列。
+ * 头部是整条开合钮：悬停的底色铺满整行；行高 72 = 徽标 40 + 上下各 16。徽标、名称、状态、箭头各占一列。
  * 没有可展开内容的卡片，头部是同样版式的 span，没有悬停、没有箭头。
  */
 .hcard-head {
@@ -522,8 +714,8 @@ a.ctx-path:hover {
   align-items: center;
   column-gap: var(--gutter, 16px);
   width: 100%;
-  min-height: 64px;
-  padding: 12px var(--pad, 16px);
+  min-height: 72px;
+  padding: 16px var(--pad, 16px);
   color: inherit;
   text-align: left;
   transition: background-color var(--dur-fast) var(--ease-out);
@@ -593,6 +785,8 @@ button.hcard-toggle:hover .hcard-chevron {
  */
 .settings .hcard-toggle > .chip[data-tone] {
   justify-self: start;
+  position: relative;
+  inset-inline-start: calc(var(--gutter, 16px) - 4px);
   gap: 8px;
   padding: 0 0 1px;
   background: none;
@@ -640,23 +834,23 @@ button.hcard-toggle:hover .hcard-chevron {
   }
 }
 
-/* 头部与展开的内容之间一条线。 */
+/* 头部与展开的内容之间不画线：内容紧接着头部，靠各自的留白分层。 */
 .hcard-panel {
-  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
 }
 
 /*
- * 设置提示：通栏的浅灰块，左缘一条 2px 的状态线（琥珀 = 需要设置，红 = 不可用）。图标落在徽标那一列的正中，文字落在名称那一列的左缘，
- * 与上面头部的两列对齐。不再整块铺色：两种状态靠左缘的线与图标的颜色区分，文字一律是正文的灰。
+ * 设置提示：与各行同一条内缩线上的浅灰块，没有左缘的竖条。图标落在徽标那一列的正中，文字落在名称那一列的左缘，
+ * 与上面头部的两列对齐。两种状态靠图标的颜色区分（琥珀 = 需要设置，红 = 不可用），文字一律是正文的灰。
  */
 .hcard-setup {
   display: grid;
   grid-template-columns: 40px minmax(0, 1fr);
   column-gap: var(--gutter, 16px);
-  margin: 0;
-  padding: 12px var(--pad, 16px);
+  margin: 0 var(--pad, 16px) 8px;
+  padding: 12px 16px 12px 0;
   background: var(--soft);
-  box-shadow: inset 2px 0 0 var(--text-4);
   font-size: 12.5px;
   line-height: 20px;
 }
@@ -667,12 +861,10 @@ button.hcard-toggle:hover .hcard-chevron {
 }
 
 .hcard-setup[data-status="needs_setup"] {
-  box-shadow: inset 2px 0 0 var(--amber);
   color: var(--amber);
 }
 
 .hcard-setup[data-status="unavailable"] {
-  box-shadow: inset 2px 0 0 var(--red);
   color: var(--red);
 }
 
@@ -682,7 +874,7 @@ button.hcard-toggle:hover .hcard-chevron {
   overflow-wrap: anywhere;
 }
 
-/* 命令：白底、一圈细线的代码槽，32 高；复制按钮 24 见方（overlays.css），贴着右边。 */
+/* 命令：浅灰提示块里的一条白底代码槽，32 高，不画框（白与灰的色块就是边界）；复制按钮 24 见方（overlays.css），贴着右边。 */
 .cmd {
   display: flex;
   align-items: center;
@@ -691,7 +883,6 @@ button.hcard-toggle:hover .hcard-chevron {
   margin-top: 8px;
   padding: 4px 4px 4px 12px;
   background: var(--bg);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 
 .cmd code {
@@ -703,15 +894,14 @@ button.hcard-toggle:hover .hcard-chevron {
   white-space: nowrap;
 }
 
-/* 展开后的两个分区（模型、访问权限）通栏排开，与设置提示、分区之间各一条线；分区自己的头与内缩在 overlays.css（.settings .section-*）。 */
+/* 展开后的两个分区（模型、访问权限）通栏排开，分区之间不画线，只隔 4；分区自己的头与内缩在 overlays.css（.settings .section-*）。 */
 .hcard-body {
   display: flex;
   flex-direction: column;
 }
 
-.hcard-setup + .hcard-body,
 .hcard-body > .section + .section {
-  border-top: 1px solid var(--line);
+  margin-top: 4px;
 }
 
 .access-list {

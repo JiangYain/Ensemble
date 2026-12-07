@@ -66,6 +66,8 @@ const EN = {
   simulated: "simulated",
   notSpecified: "not specified",
   requested: "requested",
+  // 模型旁的标记：只在执行端实际回报以 Fast 运行（SessionSummary.fast === true）时写；请求过、默认值、回报标准档位或没回报，都不写。
+  fastMark: "Fast",
   accFull: "full access",
   accReadOnly: "read-only",
   enfEnforced: "enforced",
@@ -314,6 +316,7 @@ const ZH: Record<ReportLabelKey, string> = {
   simulated: "模拟",
   notSpecified: "未指定",
   requested: "请求的",
+  fastMark: "Fast",
   accFull: "完全访问",
   accReadOnly: "只读",
   enfEnforced: "已强制",
@@ -525,6 +528,7 @@ export const HARNESS_NAMES: Readonly<Record<string, string>> = {
   claude: "Claude Code",
   opencode: "OpenCode",
   dsh: "DSH",
+  agy: "Antigravity CLI",
   fixture: "Fixture",
 };
 

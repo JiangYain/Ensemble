@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { isFree } from "./arrival-slots";
 import { agentsOf, arrive, columnsIn, optionsOf, shapeOf, WINDOWS } from "./arrival.columns.fixtures";
 import { agent, kidsOf, moved, roots, spot } from "./arrival.fixtures";
 import type { SceneLayout } from "./layout";
-import { overlapsOf, session } from "./layout.fixtures";
+import { node, overlapsOf, session } from "./layout.fixtures";
 import { REAL_CANVASES, realSessions } from "./layout.real.fixtures";
 
 /**
@@ -182,16 +183,24 @@ describe("根会话已经另起了列之后，各列根会话的子会话落在�
   });
 
   it("别家的整块区域里的空格也挡新列：真实画布 7295d4f1 里 #37 的第 7 个子会话（#44）不落进邻家家族（#28 与它的孩子 #36 之间）空着的那一格，开到所有卡的右边", () => {
-    // 不挡的话，#37 的子会话第二列（x=560）满了、紧挨着的 (840, 952) 没有任何卡，会在那里另起一列——可那一格在 #28 的外框里（#28 在 (840, 816)、#36 在 (1120, 952)）。
     const all = realSessions(REAL_CANVASES.find((entry) => entry.name === "7295d4f1")!).slice(0, 45);
-    const steps = arrive(all, DESK, undefined, 36);
+    const steps = arrive(all, optionsOf({ w: 1360, h: 640 }), undefined, 36);
+    const before = steps.at(-2)!;
     const last = steps.at(-1)!;
-    expect(spot(last, agent("7295d4f1-28")), "前提：邻家家族的根").toEqual({ x: 840, y: 816 });
-    expect(spot(last, agent("7295d4f1-36")), "前提：邻家家族的孩子（在根的右下方，根的正右边是空格）").toEqual({ x: 1120, y: 952 });
-    expect(spot(last, agent("7295d4f1-38")), "前提：#37 的第一个子会话").toEqual({ x: 280, y: 952 });
-    expect(spot(last, agent("7295d4f1-41")), "第 4 个子会话开第二列，紧挨着第一列").toEqual({ x: 560, y: 952 });
-    expect(spot(last, agent("7295d4f1-43")), "第二列装满 3 张").toEqual({ x: 560, y: 1224 });
-    expect(spot(last, agent("7295d4f1-44")), "第 7 个子会话：紧挨着的位置在邻家的外框里，开到所有卡的右边（顶与第一列对齐）").toEqual({ x: 1680, y: 952 });
+    const first = node(before, agent("7295d4f1-38"));
+    const second = node(before, agent("7295d4f1-41"));
+    expect(second).toMatchObject({ x: first.x + first.w + 32, y: first.y });
+    expect(spot(before, agent("7295d4f1-43")), "第二列已排三张").toEqual({ x: second.x, y: first.y + 2 * 136 });
+
+    const beside = { x: second.x + second.w + 32, y: first.y };
+    const neighbor = node(before, agent("7295d4f1-28"));
+    const child = node(before, agent("7295d4f1-36"));
+    expect(beside, "紧邻的格子在邻家根的正下方、孩子的正左方").toEqual({ x: neighbor.x, y: child.y });
+    expect(beside.y).toBeGreaterThanOrEqual(neighbor.y + neighbor.h);
+    expect(beside.x + first.w).toBeLessThanOrEqual(child.x);
+    expect(isFree(beside, first, before.nodes, 24), "卡片本身及间距都没有占用这个格子").toBe(true);
+    const right = Math.max(...before.nodes.map((n) => n.x + n.w));
+    expect(spot(last, agent("7295d4f1-44"))).toEqual({ x: right + 32, y: first.y });
     expect(overlapsOf(last)).toEqual([]);
     expectNoneMoved(steps);
   });

@@ -2,13 +2,15 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { retentionFault } from "@shared/archive";
 import { LIMITS } from "@shared/constants";
 import type { RetentionResponse, RetentionSettings } from "@shared/protocol";
-import { closeSettings, errorText, navigate, store, type AppState } from "../../lib/app";
+import { errorText, store, type AppState } from "../../lib/app";
 import { readRetention, saveRetention } from "../../lib/archive";
 import type { TFunction } from "../../lib/i18n";
 import { useStore } from "../../lib/store";
 import { dateMinute } from "../../lib/text";
 import { useLang, useT } from "../../lib/useT";
 import { Icon } from "../Icons";
+import { Spinner } from "../ui";
+import { ArchivedList } from "./ArchivedList";
 
 type Field = keyof RetentionSettings;
 
@@ -51,6 +53,17 @@ function wholeNumber(field: Field, text: string): number | undefined {
   if (!/^\d+$/.test(text)) return undefined;
   const value = Number(text);
   return retentionFault(field, value) === undefined ? value : undefined;
+}
+
+/** 留存策略收起时写在“留存策略”后面的小结：生效的各项按表单里的读法拼起来（“保留最近 30 天”）；都没开就是“未开启”。 */
+function retentionSummary(retention: RetentionSettings, t: TFunction): string {
+  const parts = (Object.keys(FIELDS) as Field[]).flatMap((field) => {
+    const value = retention[field];
+    if (value === null) return [];
+    const copy = FIELDS[field];
+    return [`${t(copy.lead)} ${value} ${t(value === 1 ? copy.one : copy.many)}`];
+  });
+  return parts.length > 0 ? parts.join(" · ") : t("history.off");
 }
 
 interface RetentionItemProps {
@@ -194,21 +207,26 @@ function RetentionItem({ field, value, busy, onCommit }: RetentionItemProps): Re
 }
 
 /**
- * “历史”分区：已归档的会话在哪里、以及要不要让服务自动把旧的任务树归档（留存策略）。没有保存按钮，改动即时生效，与语言、并发上限同一种手感。
+ * “历史”分区：已归档的会话列表是它的主内容（见 ArchivedList），留存策略——要不要让服务自动把旧的任务树归档——是列表标题行右边的一个开合钮。
+ * 留存策略默认收起：列表可以有几百行，两项设置连同说明要占小半个窗口，摊开在列表上面会把列表挤到下半屏；收起时那一行仍写着此刻生效的是什么
+ * （“保留最近 30 天”或“未开启”），点开才是表单。它摊在标题行与列表之间，所以无论列表多长都不会被挤到看不见的位置。
  *
- * 留存策略只归档、不删除（文案里写明）；两项各自独立，都不限制就不自动归档（默认）。保存会让服务立刻清扫一次，所以网页不在本地估算“会归档几个”：
- * 估算与服务端的清扫用的是同一套规则、不同的时钟与数据，说错了比不说更糟；保存之后给的是服务端真实清扫的结果（“上次清扫”）。
- * 服务不报已归档个数（老服务，没有归档）时只说明这一点，不画控件。
+ * 留存策略没有保存按钮，改动即时生效，与语言、并发上限同一种手感。它只归档、不删除（文案里写明）；两项各自独立，都不限制就不自动归档（默认）。
+ * 保存会让服务立刻清扫一次，所以网页不在本地估算“会归档几个”：估算与服务端的清扫用的是同一套规则、不同的时钟与数据，说错了比不说更糟；
+ * 保存之后给的是服务端真实清扫的结果（“上次清扫”）。
+ * 服务不报已归档个数（老服务，没有归档）时只说明这一点，不画列表也不画控件；快照还没到（页面刚打开，例如旧链接 `#/archived`）时先等，不把它说成“不支持”。
  */
 export function HistorySection(): ReactNode {
   const t = useT();
   const lang = useLang();
+  const ready = useStore(store, (s) => s.ready);
   const archived = useStore(store, (s) => s.archivedCount);
   const retention = useStore(store, (s) => s.retention);
-  const live = useStore(store, (s) => Object.keys(s.sessions).length);
+  const [open, setOpen] = useState(false);
   const [sweep, setSweep] = useState<RetentionResponse["lastSweep"]>(undefined);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
+  const panel = useId();
   const supported = archived !== undefined;
 
   // 打开分区时读一次：快照里的 retention 是连上时那份，“上次清扫”只有这个接口给。读不到就只留一行真实的错误。
@@ -242,6 +260,14 @@ export function HistorySection(): ReactNode {
   };
 
   if (!supported) {
+    if (!ready) {
+      return (
+        <div className="alist-state alist-wait" role="status">
+          <Spinner size={16} />
+          <span>{t("boot.connecting")}</span>
+        </div>
+      );
+    }
     return (
       <div className="setting-list">
         <div className="setting-row">
@@ -256,48 +282,53 @@ export function HistorySection(): ReactNode {
 
   return (
     <div className="history">
-      <div className="setting-list">
-        <div className="setting-row">
-          <div className="setting-text">
-            <div className="setting-label">{t("history.sessions")}</div>
-            <p className="setting-note num">{t("history.sessionsNote", { n: live, m: archived })}</p>
-          </div>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
-              closeSettings();
-              navigate({ kind: "archived" });
-            }}
-          >
-            <Icon name="archive" size={14} />
-            {t("history.view")}
-          </button>
+      <header className="history-head">
+        <div className="history-heading">
+          <h4 className="history-title">{t("archive.title")}</h4>
+          <span className="history-count num">{t("archive.subtitle", { n: archived })}</span>
         </div>
-      </div>
+        <button
+          type="button"
+          className="history-policy"
+          aria-expanded={open}
+          aria-controls={open ? panel : undefined}
+          data-open={open ? "" : undefined}
+          onClick={() => setOpen((value) => !value)}
+        >
+          <span className="history-policy-name">{t("history.retention")}</span>
+          {retention ? <span className="history-policy-state">{retentionSummary(retention, t)}</span> : null}
+          <Icon name="chevronDown" size={12} strokeWidth={2} className="history-policy-chevron" />
+        </button>
+      </header>
 
-      <h4 className="history-subhead">{t("history.retention")}</h4>
-      <p className="settings-intro history-intro">{t("history.retentionIntro")}</p>
-      <div className="setting-list" aria-busy={saving || undefined}>
-        {retention ? (
-          <>
-            <RetentionItem field="keepDays" value={retention.keepDays} busy={saving} onCommit={(next) => commit("keepDays", next)} />
-            <RetentionItem field="keepCount" value={retention.keepCount} busy={saving} onCommit={(next) => commit("keepCount", next)} />
-          </>
-        ) : (
-          <div className="setting-row">
-            <div className="setting-text">
-              <p className="setting-note history-loading">{error ? t("history.retentionUnavailable") : t("history.retentionLoading")}</p>
-            </div>
+      {open ? (
+        <div className="history-panel" id={panel} role="group" aria-label={t("history.retention")}>
+          <p className="settings-intro history-intro">{t("history.retentionIntro")}</p>
+          <div className="setting-list" aria-busy={saving || undefined}>
+            {retention ? (
+              <>
+                <RetentionItem field="keepDays" value={retention.keepDays} busy={saving} onCommit={(next) => commit("keepDays", next)} />
+                <RetentionItem field="keepCount" value={retention.keepCount} busy={saving} onCommit={(next) => commit("keepCount", next)} />
+              </>
+            ) : (
+              <div className="setting-row">
+                <div className="setting-text">
+                  <p className="setting-note history-loading">{error ? t("history.retentionUnavailable") : t("history.retentionLoading")}</p>
+                </div>
+              </div>
+            )}
           </div>
-        )}
-      </div>
-      {sweep ? <p className="history-sweep num">{t("history.lastSweep", { time: dateMinute(sweep.at, lang, true), n: sweep.archived })}</p> : null}
-      {error ? (
-        <p className="history-error" role="alert">
-          {error}
-        </p>
+          {sweep ? <p className="history-sweep num">{t("history.lastSweep", { time: dateMinute(sweep.at, lang, true), n: sweep.archived })}</p> : null}
+          {error ? (
+            <p className="history-error" role="alert">
+              {error}
+            </p>
+          ) : null}
+        </div>
       ) : null}
+
+      <p className="setting-note history-note">{t("archive.note")}</p>
+      <ArchivedList />
     </div>
   );
 }

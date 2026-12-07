@@ -10,7 +10,7 @@ import { base, capacity, reply, stored, tick, type Held } from "./ConcurrencyRow
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-// 并发上限这一行的测试之三：限制 / 不限制的切换、恢复默认，以及请求失败、竞态与别处（另一个标签页）改了设置之后的表现。
+// 并发上限这一行的测试之三：限制 / 不限制的切换，以及请求失败、竞态与别处（另一个标签页）改了设置之后的表现。
 // 外观、此刻改不了、可访问性、衔接与样式在 ConcurrencyRow.test.tsx，提交、不合法的草稿与步进在 ConcurrencyRow.commit.test.tsx；共用的样本在 ConcurrencyRow.fixtures.ts。
 
 describe("设置 · 通用：并发上限（ConcurrencyRow）", () => {
@@ -89,10 +89,6 @@ describe("设置 · 通用：并发上限（ConcurrencyRow）", () => {
   const checked = (): string[] => radios().filter((radio) => radio.getAttribute("aria-checked") === "true").map((radio) => radio.textContent ?? "");
   const input = (): HTMLInputElement | null => document.body.querySelector<HTMLInputElement>('input[role="spinbutton"]');
   const steps = (): HTMLButtonElement[] => [...document.body.querySelectorAll<HTMLButtonElement>(".concurrency-step")];
-  const restore = (): HTMLButtonElement | null => document.body.querySelector<HTMLButtonElement>(".link-btn");
-  /** 数字框下面的小字，一段一行（占用与等待、占用超限、来源），不含草稿不合法的那句。 */
-  const lines = (): string[] => [...document.body.querySelectorAll("div.concurrency-meta > p")].map((line) => line.textContent ?? "");
-  const sourceLine = (): string | undefined => lines().pop();
 
   const click = (element: Element | null | undefined): void => void act(() => (element as HTMLElement).click());
 
@@ -172,36 +168,13 @@ describe("设置 · 通用：并发上限（ConcurrencyRow）", () => {
     });
   });
 
-  // ───────────────────────── 恢复默认 ─────────────────────────
-
-  describe("恢复默认", () => {
-    it("没在这里指定过：没有这个按钮", () => {
-      show(base, capacity(20));
-      expect(restore()).toBeNull();
-    });
-
-    it("发 null；在途时先显示它会落到的值与来源，按钮随之消失（不会重复点）", async () => {
-      show(stored(8, { max: 6, source: "env" }), capacity(8));
-      expect(restore()?.textContent).toBe("恢复默认（6）");
-      click(restore());
-      expect(sent()).toEqual([null]);
-      expect(input()?.value).toBe("6");
-      expect(sourceLine()).toBe("未指定，沿用环境变量 ENSEMBLE_MAX_CONCURRENT_RUNS：6");
-      expect(restore()).toBeNull();
-
-      await answer(0, reply(6, { source: "env", inherited: { max: 6, source: "env" } }));
-      expect(input()?.value).toBe("6");
-      expect(restore()).toBeNull();
-      expect(store.get().pendingConcurrency).toBeUndefined();
-    });
-
-    it("文件里的值无效：照常能改（用户正是在修它），说明写出现在用的是什么，并给恢复默认", () => {
-      show({ source: "default", inherited: base.inherited, issue: "invalid_value" }, capacity(20));
-      expect(radios().every((radio) => !radio.disabled)).toBe(true);
-      expect(sourceLine()).toBe("文件里的值无效，现在用的是 20。在这里重新设置后才会覆盖它。 恢复默认（20）");
-      click(restore());
-      expect(sent()).toEqual([null]);
-    });
+  it("设置文件中的值无效时，可以输入新上限修正它", () => {
+    show({ source: "default", inherited: base.inherited, issue: "invalid_value" }, capacity(20));
+    expect(radios().every((radio) => !radio.disabled)).toBe(true);
+    expect(document.body.querySelector(".concurrency-meta")?.textContent).toBe("文件里的值无效，现在用的是 20。在这里重新设置后才会覆盖它。");
+    type("8");
+    press(input()!, "Enter");
+    expect(sent()).toEqual([8]);
   });
 
   // ───────────────────────── 失败、竞态与别处的变化 ─────────────────────────

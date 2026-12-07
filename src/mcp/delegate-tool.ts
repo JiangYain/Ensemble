@@ -3,9 +3,10 @@ import { z } from "zod";
 import { LIMITS } from "@shared/constants";
 import { contextItem } from "@shared/context-schema";
 import type { DelegateResponse } from "@shared/protocol";
+import { serviceSupports } from "../server/discovery";
 import type { ServiceClient } from "./client";
 import { renderDelegateOutput } from "./delegate-output";
-import { markFollowsFailure, prepareDelegateRequest, type DelegateArgs, type DelegateEnvironment } from "./delegate-request";
+import { fastUnsupportedError, markFollowsFailure, prepareDelegateRequest, type DelegateArgs, type DelegateEnvironment } from "./delegate-request";
 import { conversationIdField, type Call, type Guard, type Output } from "./tool-call";
 
 /** `delegate` 工具要从桥那里借的东西：统一外壳、服务客户端、构造请求要问的几件事，以及“打开面板”的一次性开关。 */
@@ -23,18 +24,18 @@ export function registerDelegateTool(server: McpServer, deps: DelegateToolDeps):
     {
       title: "Delegate a task to an external agent session",
       description:
-        "Start a full external agent session (Cursor, Codex, Pi, Claude Code, OpenCode or DSH) on a task. Returns immediately with a session id and a live panel URL; the session keeps working in the background, even if you stop calling tools. " +
+        "Start a full external agent session (Cursor, Codex, Pi, Claude Code, OpenCode, DSH or Antigravity CLI) on a task. Returns immediately with a session id and a live panel URL; the session keeps working in the background, even if you stop calling tools. " +
         "The session does NOT see this conversation, so write `task` as a complete, self-contained brief and pass concrete files/snippets via `context`. " +
         "The session runs with Full Access by default — it can read, write and run commands, and it never stops to ask anyone for approval. Use `access: \"read_only\"` for research or review that must not change anything. " +
         "After delegating, open the panel URL in your browser tool if you have one so the user can watch and steer, then use `wait` to collect results. " +
         "To build on what another session produced, put `{ kind: \"session\", sessionId }` in `context` instead of reading its output and retelling it: Ensemble copies that session's real final answer from its own record into the new session's prompt, verbatim " +
-        "(`include` can add the files it changed and its last error). The referenced session must not be running; the reply says exactly what was taken. " +
+        "(`include` can add the files it changed and its last error). The referenced session may be unfinished (starting, queued or running): you then get what it has recorded so far, marked as partial and frozen at that moment, not a final result. The reply says exactly what was taken. " +
         "Calling `delegate` again with the same task within two minutes does not start a second session: Ensemble answers with the session that already exists and says so.",
       inputSchema: {
-        harness: z.enum(["cursor", "codex", "pi", "claude", "opencode", "dsh"]).optional().describe("Which harness runs the session. Call `harnesses` to see what is ready. Required unless you pass `profile`."),
+        harness: z.enum(["cursor", "codex", "pi", "claude", "opencode", "dsh", "agy"]).optional().describe("Which harness runs the session (`agy` is Antigravity CLI). Call `harnesses` to see what is ready. Required unless you pass `profile`."),
         profile: z.string().min(1).max(100).optional().describe(
-          "Name of a role the user defined in Ensemble's settings (`harnesses` lists them): a saved harness, model, effort and access. " +
-            "Anything you also pass overrides the role's value; a different `harness` also drops the role's model and effort. Give `profile` or `harness`.",
+          "Name of a role the user defined in Ensemble's settings (`harnesses` lists them): a saved harness, model, effort, access and Fast setting. " +
+            "Anything you also pass overrides the role's value; a different `harness` also drops the role's model and effort (and its Fast setting). Give `profile` or `harness`.",
         ),
         task: z.string().min(1).max(LIMITS.maxTaskChars).describe("The complete brief: goal, constraints, what to return."),
         title: z.string().max(120).optional().describe("Short label shown on the node in the panel."),
@@ -48,6 +49,12 @@ export function registerDelegateTool(server: McpServer, deps: DelegateToolDeps):
         ),
         effort: z.string().max(40).optional().describe("Reasoning effort, if the model supports levels (for example low, medium, high). Must be one `harnesses` lists for that model — the user may limit them; omit it to get the default shown there."),
         access: z.enum(["read_only", "full"]).optional().describe("full (default): Full Access, no sandbox and no approval prompts. read_only: the session may only read and search."),
+        fast: z.boolean().optional().describe(
+          "Fast mode: a faster tier that typically uses about 1.5–2x more usage. Omit it to get the default, which is built in as standard speed (Fast switched on in the user's own global Codex config is NOT applied to delegated sessions automatically); " +
+            "the user can change that default per harness in Ensemble's settings and a role can bind its own — `harnesses` shows both. " +
+            "`fast: true` is accepted only for a model `harnesses` marks as supporting Fast and only where the user has not disabled Fast for that harness; it is refused otherwise. `fast: false` forces standard speed even where the default or the role would turn Fast on. " +
+            "What Fast actually does is whatever that model reports (`harnesses` quotes its description); `status` with `detail` shows `Fast` next to the model only once the harness confirms the session really runs in Fast.",
+        ),
         context: z.array(contextItem).max(50).optional().describe(
           "Extra material passed along verbatim with the task: text, files, snippets, links, or `session` references that hand over another session's output without you retelling it " +
             `(at most ${LIMITS.contextSession.maxRefs} different sessions; a long result is cut at ${LIMITS.contextSession.maxResultChars} characters and the reply says so).`,
@@ -87,6 +94,13 @@ async function runDelegate(args: DelegateArgs, call: Call, deps: DelegateToolDep
       rebuildBody: async () => {
         prepared = await prepareDelegateRequest(args, call.origin, deps.environment);
         return prepared.body;
+      },
+      // 上面的功能检查问的是“构造请求体时连着的服务”；而连接真正选定要到发送的那一刻：这中间，同一个客户端上并发的别的请求可能已经重新发现、
+      // 把连接换成了老服务（本请求自己没有失败，所以也不会走上面的 rebuildBody）。请求体带着 `fast`（true 或 false）时，老服务会静默丢掉它，
+      // 所以发送之前（首次与重试都是）对实际要发往的这个连接再查一次，不依赖之前问到的答案；不带 `fast` 的委派不受影响。
+      verifyTarget: (file) => {
+        const { fast } = prepared.body;
+        if (fast !== undefined && !serviceSupports(file, "fast-mode")) throw fastUnsupportedError(fast);
       },
     })
     .catch((error: unknown) => {

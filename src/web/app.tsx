@@ -1,5 +1,4 @@
-import { useEffect, useMemo, type ReactNode } from "react";
-import { ArchivedView } from "./components/ArchivedView";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Dock } from "./components/Dock";
 import { Focus } from "./components/Focus";
 import { Icon } from "./components/Icons";
@@ -7,7 +6,7 @@ import { Overview } from "./components/Overview";
 import { ConfirmDialog, Toasts } from "./components/Overlays";
 import { QuickSwitcher } from "./components/QuickSwitcher";
 import { SettingsWindow } from "./components/settings/SettingsWindow";
-import { TipHost } from "./components/ui";
+import { Spinner, TipHost } from "./components/ui";
 import { RailExpandButton, WorkspaceRail, WorkspaceTopBar } from "./components/WorkspaceRail";
 import {
   recordRecentOrigin,
@@ -56,7 +55,7 @@ function Loading(): ReactNode {
   }
   return (
     <div className="boot" role="status">
-      <span className="spinner" style={{ width: 18, height: 18 }} />
+      <Spinner size={20} />
       <span>{t("boot.connecting")}</span>
     </div>
   );
@@ -70,6 +69,7 @@ export function App(): ReactNode {
   const railCollapsed = useStore(store, (s) => s.railCollapsed);
   const lang = useLang();
   const wide = useWideShell();
+  const [expandedRailOrigins, setExpandedRailOrigins] = useState<ReadonlySet<string>>(() => new Set());
   const engine = useMemo(() => new SceneEngine(), []);
 
   const allSessions = useMemo(() => Object.values(sessionsMap), [sessionsMap]);
@@ -186,13 +186,11 @@ export function App(): ReactNode {
 
   // 左侧栏只存在于宽屏：展开时是侧栏；用户收起它（Ctrl/⌘+B 或侧栏里的按钮）之后页面不换样子，
   // 只在左上角留一个“展开侧栏”按钮（见 RailExpandButton），没有顶栏、不改纵向几何，也没有过渡动画。
-  // 窄屏没有侧栏可收可展（收起的偏好不影响它），顶栏是窄屏唯一的工作空间切换与设置入口，只在概览页与“已归档”视图出现
-  // （“已归档”视图没有自己的返回键，窄屏要靠顶栏的快切器离开；聚焦页有自己的“返回”）。
+  // 窄屏没有侧栏可收可展（收起的偏好不影响它），顶栏是窄屏唯一的工作空间切换与设置入口，只在概览页出现（聚焦页有自己的“返回”）。
   // data-rail 的三个取值把这三种情形分开：open（宽屏、侧栏展开）/ collapsed（宽屏、已收起）/ none（窄屏），样式靠它区分。
   const showRail = wide && !railCollapsed;
   const showExpand = wide && railCollapsed;
-  const archivedView = route.kind === "archived";
-  const showTopBar = !wide && (route.kind === "overview" || archivedView);
+  const showTopBar = !wide && route.kind === "overview";
 
   return (
     <div
@@ -209,7 +207,8 @@ export function App(): ReactNode {
           {...(focusedSessionId ? { focusedSessionId } : {})}
           {...(focusedOriginKey ? { focusedOriginKey } : {})}
           branches={branches}
-          archivedActive={archivedView}
+          expanded={expandedRailOrigins}
+          setExpanded={setExpandedRailOrigins}
         />
       ) : showExpand ? (
         <RailExpandButton />
@@ -220,7 +219,6 @@ export function App(): ReactNode {
           <WorkspaceTopBar
             currentScope={currentScope}
             {...(currentWorkspace ? { currentWorkspace } : {})}
-            archived={archivedView}
           />
         ) : null}
 
@@ -229,8 +227,6 @@ export function App(): ReactNode {
             <Loading />
           ) : route.kind === "session" ? (
             <Focus key={route.id} id={route.id} />
-          ) : archivedView ? (
-            <ArchivedView />
           ) : (
             <Overview
               engine={engine}

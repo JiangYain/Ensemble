@@ -92,6 +92,8 @@ export function growthRun(seed: number, options: LayoutOptions, tune: Tuning = {
     if (held.layout.nodes.some((n) => !Number.isFinite(n.x) || !Number.isFinite(n.y))) found.push(`${label}：坐标不是有限数`);
     if (held.layout.nodes.map((n) => n.id).join() !== plan.nodes.map((n) => n.id).join()) found.push(`${label}：节点顺序与规划不一致`);
     if (held.added.join() !== expectedNew.join()) found.push(`${label}：added 不是这一步新出现的节点`);
+    const source = node(held.layout, `origin:${created.origin.key}`);
+    if (node(held.layout, agent(created.id)).x <= source.x + source.w) found.push(`${label}：新会话占用了来源的左侧列`);
     for (const parent of parents) {
       const joined = node(held.layout, agent(created.id)).x;
       const above = node(held.layout, agent(parent)).x;

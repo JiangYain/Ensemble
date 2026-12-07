@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { sliceHead } from "@shared/safe-slice";
 import type { SessionId, SessionSummary } from "@shared/types";
-import { cancelRun, loadDetail, navigate, selectWorkspace, store, toast, viewMemory } from "../lib/app";
+import { cancelRun, loadDetail, navigate, openArchived, selectWorkspace, store, toast, viewMemory } from "../lib/app";
 import { archiveUi, unarchiveSessions } from "../lib/archive";
-import { refDeclared } from "../lib/originText";
+import { originHostLabel, refDeclared } from "../lib/originText";
 import { onReveal } from "../lib/reveal";
 import { useStore } from "../lib/store";
 import { dateMinute, subtitleOf } from "../lib/text";
@@ -45,16 +45,16 @@ function useLayoutMode(ref: React.RefObject<HTMLElement | null>): LayoutMode {
   return mode;
 }
 
-/** 已归档的会话不属于任何画布：它来自“已归档”视图（或刚刚在这里被归档），返回就回那里。 */
+/** 已归档的会话不属于任何画布：它来自设置“历史”分区里的已归档列表（或刚刚在这里被归档），返回就回那里。 */
 function isArchivedOnly(id: SessionId): boolean {
   const state = store.get();
   return state.sessions[id] === undefined && state.archived[id] !== undefined;
 }
 
-/** 返回该会话所属的 Main Agent 独立画布（已归档的回“已归档”视图）；找不到来源时回到默认总览。 */
+/** 返回该会话所属的 Main Agent 独立画布（已归档的回概览，并重新打开设置的“历史”分区）；找不到来源时回到默认总览。 */
 function returnToWorkspace(id: SessionId): void {
   if (isArchivedOnly(id)) {
-    navigate({ kind: "archived" });
+    openArchived();
     return;
   }
   const key = originKeyOfSession(Object.values(store.get().sessions), id);
@@ -69,7 +69,7 @@ function Header({ summary }: { summary: SessionSummary }): ReactNode {
   const effort = summary.effort?.trim() || undefined;
   const cancellable = summary.phase === "running" || summary.status === "queued" || summary.status === "starting";
   const origin = summary.origin;
-  // 已归档：它不在画布上，返回的是“已归档”视图；入口之一是这里的“取消归档”（另一个在菜单里）。
+  // 已归档：它不在画布上，返回的是设置“历史”里的已归档列表；入口之一是这里的“取消归档”（另一个在菜单里）。
   const archived = summary.archivedAt !== undefined;
   const archiveBusy = useStore(archiveUi, (s) => s.busy > 0);
   const backLabel = archived ? t("archive.title") : t("focus.back");
@@ -81,9 +81,9 @@ function Header({ summary }: { summary: SessionSummary }): ReactNode {
           <Icon name="arrowLeft" size={15} strokeWidth={2} />
           {backLabel}
         </button>
-        <span className="head-origin" data-tip={origin.sessionRef ? [`${origin.hostLabel} · ${origin.sessionRef.id}`, ...(refDeclared(origin) ? [t("origin.refDeclaredTip")] : [])].join("\n") : origin.hostLabel}>
-          <HostMark host={origin.host} size={14} />
-          <span>{origin.kind === "user" ? t("origin.user") : t("origin.dispatchedBy", { host: origin.hostLabel })}</span>
+        <span className="head-origin" data-tip={origin.sessionRef ? [`${originHostLabel(origin)} · ${origin.sessionRef.id}`, ...(refDeclared(origin) ? [t("origin.refDeclaredTip")] : [])].join("\n") : originHostLabel(origin)}>
+          <HostMark host={origin.host} label={origin.hostLabel} size={14} />
+          <span>{origin.kind === "user" ? t("origin.user") : t("origin.dispatchedBy", { host: originHostLabel(origin) })}</span>
           {origin.sessionRef ? <span className="mono head-origin-ref">{sliceHead(origin.sessionRef.id, 10)}</span> : null}
           {refDeclared(origin) ? <span className="head-origin-ref">{t("origin.refDeclared")}</span> : null}
         </span>
@@ -116,7 +116,7 @@ function Header({ summary }: { summary: SessionSummary }): ReactNode {
             <span className="btn-label">{t("composer.cancel")}</span>
           </button>
         ) : null}
-        <MenuButton items={() => sessionMenuItems(summary, t, { afterRemove: () => navigate({ kind: archived ? "archived" : "overview" }) })} label={t("node.menu")} />
+        <MenuButton items={() => sessionMenuItems(summary, t, { afterRemove: () => (archived ? openArchived() : navigate({ kind: "overview" })) })} label={t("node.menu")} />
       </div>
 
       <div className="head-main">
@@ -130,14 +130,15 @@ function Header({ summary }: { summary: SessionSummary }): ReactNode {
               {modelLabel(summary, t)}
             </Chip>
             {effort ? <Chip tone="neutral" tip={t("info.effort")}>{effort}</Chip> : null}
+            {summary.fast === true ? <Chip tone="neutral">Fast</Chip> : null}
             {archived ? <Chip tone="neutral" tip={t("archive.chipTip")}>{t("archive.chip")}</Chip> : null}
           </div>
         </div>
       </div>
 
       <div className="head-activity" data-phase={summary.phase}>
-        {/* 停下来等回答时不转圈：转圈说的是“在做事”，而此刻它在等人（副标题写“等待回答”）。 */}
-        {(summary.phase === "running" || summary.phase === "starting") && !summary.openQuestions ? <Spinner size={12} /> : null}
+        {/* 等待回答时，副标题直接说明等待状态。 */}
+        {(summary.phase === "running" || summary.phase === "starting") && !summary.openQuestions ? <Spinner size={16} /> : null}
         <span className="head-activity-text">{subtitleOf(summary, t)}</span>
       </div>
     </header>

@@ -1,4 +1,4 @@
-import { decideModel, resolveModelChoices, type ModelDecision } from "./models";
+import { decideFast, decideModel, harnessHasFast, modelSupportsFast, resolveModelChoices, type FastDecision, type ModelDecision } from "./models";
 import type { AccessEnforcement, AccessLevel, HarnessInfo, HarnessStatus, ModelInfo, ModelSettingsIssue } from "./types";
 
 /**
@@ -7,8 +7,8 @@ import type { AccessEnforcement, AccessLevel, HarnessInfo, HarnessStatus, ModelI
  * 服务端（委派入口的解析与强制）、MCP（告诉主 Agent 有哪些角色、此刻能不能用）和网页（设置窗口的“角色”分区）
  * 共用这里的同一套规则，与 models.ts 同一个思路：不在三处各写一份而逐渐不一致。全部是纯函数。
  *
- * 一个角色 = 短名字 + 执行端（必填）+ 可选的模型、推理强度、访问权限。省略的字段＝不固定，交给现有规则：
- * 没写模型就走“用户指定的默认 → 执行端默认”，没写强度用该模型的默认档位，没写访问权限是 Full Access。
+ * 一个角色 = 短名字 + 执行端（必填）+ 可选的模型、推理强度、访问权限、`fast`。省略的字段＝不固定，交给现有规则：
+ * 没写模型就走“用户指定的默认 → 执行端默认”，没写强度用该模型的默认档位，没写访问权限是 Full Access，没写 `fast` 由 Fast 策略决定（见 models.ts 的 decideFast）。
  * 不放“说明”之类的额外字段（用户要的是极简）；不预置任何角色。
  *
  * 名字：1～24 个字符，小写字母、数字、`-`、`_`，以字母或数字开头，不能全是数字。
@@ -60,6 +60,8 @@ export interface ProfileSpec {
   model?: string;
   effort?: string;
   access?: AccessLevel;
+  /** true 要 Fast，false 要标准（覆盖策略自动开），没写交给策略。 */
+  fast?: boolean;
 }
 
 /**
@@ -93,6 +95,8 @@ export function specOf(entry: ProfileEntry): ProfileSpec | undefined {
     ...(entry.model === undefined ? {} : { model: entry.model }),
     ...(entry.effort === undefined ? {} : { effort: entry.effort }),
     ...(entry.access === undefined ? {} : { access: entry.access }),
+    // false 要保留：它是明确要标准，不是“没写”。
+    ...(entry.fast === undefined ? {} : { fast: entry.fast }),
   };
 }
 
@@ -103,43 +107,51 @@ export function usableProfileNames(entries: readonly ProfileEntry[]): string[] {
 
 // ───────────────────────── 委派时的解析 ─────────────────────────
 
-export type ProfileField = "harness" | "model" | "effort" | "access";
+export type ProfileField = "harness" | "model" | "effort" | "access" | "fast";
 /** 字段取值的来由：角色给的 / 主 Agent 显式传的 / 都没给（按现有的默认规则）。 */
 export type FieldSource = "profile" | "explicit" | "default";
+/**
+ * 各字段的来由。`fast` 只对 Codex 适用：新服务在 Codex 上一定给出（角色与显式参数都没写＝跟随 Fast 策略，记 `default`）；
+ * 其他执行端没有这一项（显式传了或角色写了除外）；老服务的回执也没有这个键。
+ */
+export type FieldSources = Record<Exclude<ProfileField, "fast">, FieldSource> & { fast?: FieldSource };
 
 export interface ExplicitFields {
   harness?: string;
   model?: string;
   effort?: string;
   access?: AccessLevel;
+  fast?: boolean;
 }
+
+type SkipWhy = "overridden" | "other_harness" | "other_model";
 
 /**
  * 角色里写了、这次没有用上的取值：
  * - `overridden`：主 Agent 显式传了另一个值；
- * - `other_harness`：显式换了执行端，角色的模型与强度属于原来的执行端，不继承；
- * - `other_model`：显式换了模型，角色的强度属于原来的模型，不继承。
+ * - `other_harness`：显式换了执行端，角色的模型、强度与 `fast` 属于原来的执行端，不继承；
+ * - `other_model`：显式换了模型，角色的强度属于原来的模型，不继承；`fast` 只在新模型已知支持 Fast 时才继承。
+ * `fast` 的值是布尔，`false` 照样记；角色写了 `fast`、调用又显式传了 `fast` 时一律记 `overridden`，哪怕值相同。
  */
-export interface SkippedField {
-  field: ProfileField;
-  value: string;
-  why: "overridden" | "other_harness" | "other_model";
-}
+export type SkippedField =
+  | { field: Exclude<ProfileField, "fast">; value: string; why: SkipWhy }
+  | { field: "fast"; value: boolean; why: SkipWhy };
 
 export interface DelegationPlan {
   harness: string;
-  /** undefined＝不固定，交给现有的默认规则（模型：用户指定的默认 → 执行端默认；强度：该模型的默认档位；访问权限：Full Access）。 */
+  /** undefined＝不固定，交给现有的默认规则（模型：用户指定的默认 → 执行端默认；强度：该模型的默认档位；访问权限：Full Access；fast：Fast 策略）。 */
   model: string | undefined;
   effort: string | undefined;
   access: AccessLevel | undefined;
-  sources: Record<ProfileField, FieldSource>;
+  fast?: boolean;
+  sources: FieldSources;
   skipped: SkippedField[];
 }
 
 /** 委派回执里的“这次用了哪个角色”：只是这次调用的回执，不写进会话记录。 */
 export interface ProfileEcho {
   name: string;
-  sources: Record<ProfileField, FieldSource>;
+  sources: FieldSources;
   skipped?: SkippedField[];
 }
 
@@ -148,17 +160,23 @@ export interface ProfileEcho {
  *  - 显式的执行端与角色的不同：角色的模型与强度不继承（它们属于原来的执行端），访问权限继承；
  *  - 显式给了与角色不同的模型：角色的强度不继承（档位是按模型的）；显式的模型就是角色的那个时，强度照常继承——
  *    不然主 Agent 多写一句同样的模型名，就悄悄丢掉了用户定下的强度；
- *  - 显式给了强度 / 访问权限：各自覆盖角色的。
+ *  - 显式给了强度 / 访问权限 / fast：各自覆盖角色的；
+ *  - 显式换了模型时，角色的 fast 只在 `info`（这个执行端此刻的信息）说新模型支持 Fast 才继承，没给 `info` 就不继承。
  * 没有执行端可用（既没传，角色也没有）时返回 undefined，由调用方报“至少要给 harness 或 profile”。
  * 角色必须是有效的（`invalid` 的条目不应该走到这里）。
  */
-export function resolveDelegation(profile: ProfileSpec | undefined, explicit: ExplicitFields): DelegationPlan | undefined {
+export function resolveDelegation(
+  profile: ProfileSpec | undefined,
+  explicit: ExplicitFields,
+  info?: Pick<HarnessInfo, "id" | "models">,
+): DelegationPlan | undefined {
   const harness = explicit.harness ?? profile?.harness;
   if (harness === undefined) return undefined;
   const skipped: SkippedField[] = [];
-  const fixed = { harness: profile?.harness, model: profile?.model, effort: profile?.effort, access: profile?.access };
+  const fixed = { harness: profile?.harness, model: profile?.model, effort: profile?.effort, access: profile?.access, fast: profile?.fast };
   const own = fixed.harness !== undefined && harness === fixed.harness;
   const sameModel = own && (explicit.model === undefined || explicit.model === fixed.model);
+  const fastFits = sameModel || (own && explicit.model !== undefined && info?.id === harness && modelSupportsFast(info, explicit.model));
 
   if (fixed.harness !== undefined && harness !== fixed.harness) skipped.push({ field: "harness", value: fixed.harness, why: "overridden" });
 
@@ -173,18 +191,29 @@ export function resolveDelegation(profile: ProfileSpec | undefined, explicit: Ex
   const access = explicit.access ?? fixed.access;
   if (fixed.access !== undefined && access !== fixed.access) skipped.push({ field: "access", value: fixed.access, why: "overridden" });
 
-  const source = (explicitValue: string | undefined, value: string | undefined): FieldSource =>
+  const fast = explicit.fast ?? (fastFits ? fixed.fast : undefined);
+  if (fixed.fast !== undefined) {
+    // 显式传了 fast 就一律记“被覆盖”，值相同也记；没传才看是不是换了执行端 / 模型而没带过来。
+    if (explicit.fast !== undefined) skipped.push({ field: "fast", value: fixed.fast, why: "overridden" });
+    else if (!fastFits) skipped.push({ field: "fast", value: fixed.fast, why: own ? "other_model" : "other_harness" });
+  }
+
+  const source = (explicitValue: unknown, value: unknown): FieldSource =>
     explicitValue !== undefined ? "explicit" : value !== undefined ? "profile" : "default";
+  // fast 没写（跟随策略）：Codex 记 default，其他执行端不适用，不记。
+  const fastSource = fast === undefined && !harnessHasFast(harness) ? undefined : source(explicit.fast, fast);
   return {
     harness,
     model,
     effort,
     access,
+    ...(fast === undefined ? {} : { fast }),
     sources: {
       harness: explicit.harness !== undefined ? "explicit" : "profile",
       model: source(explicit.model, model),
       effort: source(explicit.effort, effort),
       access: source(explicit.access, access),
+      ...(fastSource === undefined ? {} : { fast: fastSource }),
     },
     skipped,
   };
@@ -196,12 +225,13 @@ export function echoOf(name: string, plan: DelegationPlan): ProfileEcho {
 
 // ───────────────────────── 此刻能不能用 ─────────────────────────
 
-/** 一次要执行的配置：委派前先拿它对照执行端此刻的状态。`access` 省略时按 Full Access 算（调用方先折算好）。 */
+/** 一次要执行的配置：委派前先拿它对照执行端此刻的状态。`access` 省略时按 Full Access 算（调用方先折算好）。`fast` 省略＝交给 Fast 策略。 */
 export interface RequestedConfig {
   harness: string;
   model?: string;
   effort?: string;
   access: AccessLevel;
+  fast?: boolean;
 }
 
 /** 不能用的原因代码：网页据此本地化，`describeIssue` 给 MCP 与服务端错误的英文原文。 */
@@ -215,7 +245,10 @@ export type ProfileIssue =
   | { reason: "no_models_open"; harness: string }
   | { reason: "model_not_open"; harness: string; model: string; allowed: string[] }
   | { reason: "model_unverified"; harness: string; model?: string; allowed: string[] }
-  | { reason: "effort_not_open"; harness: string; model: string; effort?: string; allowed: string[] };
+  | { reason: "effort_not_open"; harness: string; model: string; effort?: string; allowed: string[] }
+  | { reason: "fast_disabled"; harness: string; model?: string }
+  /** `why`：不是 Codex（`harness`）/ 目录明说这个模型不支持（`model`）/ 无从确认（`unverified`）。 */
+  | { reason: "fast_unsupported"; harness: string; model?: string; why?: "harness" | "model" | "unverified" };
 
 /** 这个原因出在哪个字段上（决定它是不是“角色里写死的东西”出了问题）。 */
 export function issueField(issue: ProfileIssue): ProfileField | "entry" {
@@ -235,6 +268,9 @@ export function issueField(issue: ProfileIssue): ProfileField | "entry" {
       return "model";
     case "effort_not_open":
       return "effort";
+    case "fast_disabled":
+    case "fast_unsupported":
+      return "fast";
   }
 }
 
@@ -248,6 +284,8 @@ export interface ProfileEffective {
   access: AccessLevel;
   /** 这个访问权限在该执行端是怎么落实的；见 HarnessInfo.access。 */
   enforcement?: AccessEnforcement["level"];
+  /** 此刻会以 Fast 运行时才有（`true`）；标准速度不写。 */
+  fast?: true;
 }
 
 export type ProfileCheck = { usable: true; effective: ProfileEffective } | { usable: false; issue: ProfileIssue };
@@ -256,7 +294,7 @@ const ACCESS_LEVELS: readonly AccessLevel[] = ["read_only", "full"];
 
 /**
  * 对照执行端此刻的状态，看一次配置能不能执行。判断的顺序与顺序里的每一条，都与服务端委派入口（manager.delegate）一致：
- * 执行端在不在、就没就绪 → 访问权限能不能落实（info.access 对应项为 null＝执行端无法执行这个级别）→ 模型与强度（decideModel）。
+ * 执行端在不在、就没就绪 → 访问权限能不能落实（info.access 对应项为 null＝执行端无法执行这个级别）→ 模型与强度（decideModel）→ Fast（decideFast）。
  * 所以这里说“能用”的，委派时不会因为同样的原因被拒；`advisory`（只靠提示词约束）不算不能用，委派入口今天也是放行的，只在结果里如实标出。
  */
 export function checkRequest(info: HarnessInfo | undefined, request: RequestedConfig): ProfileCheck {
@@ -268,6 +306,8 @@ export function checkRequest(info: HarnessInfo | undefined, request: RequestedCo
   }
   const decision = decideModel(info, request.model, request.effort);
   if (!decision.ok) return { usable: false, issue: issueOf(info.id, request, decision) };
+  const speed = decideFast(info, decision, request.fast);
+  if (!speed.ok) return { usable: false, issue: fastIssueOf(info.id, speed) };
 
   // 模型不固定（交给执行端的默认规则）时，写明此刻实际会用哪个；强度同理，取该模型此刻（已按用户的限制收窄后）的默认档位。
   const choices = resolveModelChoices(info);
@@ -276,7 +316,14 @@ export function checkRequest(info: HarnessInfo | undefined, request: RequestedCo
   const effort = decision.effort ?? known.find((candidate) => candidate.id === model)?.defaultEffort;
   return {
     usable: true,
-    effective: { harness: info.id, access: request.access, enforcement: enforcement.level, ...(model !== undefined ? { model } : {}), ...(effort !== undefined ? { effort } : {}) },
+    effective: {
+      harness: info.id,
+      access: request.access,
+      enforcement: enforcement.level,
+      ...(model !== undefined ? { model } : {}),
+      ...(effort !== undefined ? { effort } : {}),
+      ...(speed.fast ? { fast: true } : {}),
+    },
   };
 }
 
@@ -295,6 +342,12 @@ function issueOf(harness: string, request: RequestedConfig, decision: Extract<Mo
   }
 }
 
+function fastIssueOf(harness: string, speed: Extract<FastDecision, { ok: false }>): ProfileIssue {
+  const model = speed.target === undefined ? {} : { model: speed.target };
+  if (speed.reason === "fast_disabled") return { reason: "fast_disabled", harness, ...model };
+  return { reason: "fast_unsupported", harness, why: speed.why, ...(speed.why === "harness" ? {} : model) };
+}
+
 /** 一个角色此刻能不能用。无效的条目（手改文件造成）直接是“不能用”，不去猜它的内容。 */
 export function checkProfile(entry: ProfileEntry, info: HarnessInfo | undefined): ProfileCheck {
   if (entry.invalid === "name") return { usable: false, issue: { reason: "invalid_name" } };
@@ -304,6 +357,7 @@ export function checkProfile(entry: ProfileEntry, info: HarnessInfo | undefined)
     access: entry.access ?? "full",
     ...(entry.model !== undefined ? { model: entry.model } : {}),
     ...(entry.effort !== undefined ? { effort: entry.effort } : {}),
+    ...(entry.fast !== undefined ? { fast: entry.fast } : {}),
   });
 }
 
@@ -367,5 +421,18 @@ export function describeIssue(issue: ProfileIssue): string {
       return issue.allowed.length === 0
         ? `no reasoning effort is allowed for model "${issue.model}" of harness "${issue.harness}"`
         : `effort "${issue.effort ?? ""}" is not allowed for model "${issue.model}" (allowed: ${listed(issue.allowed)})`;
+    case "fast_disabled":
+      return `Fast mode is disabled for harness "${issue.harness}" in the user's settings`;
+    case "fast_unsupported": {
+      const of = issue.model === undefined ? `harness "${issue.harness}"` : `model "${issue.model}" of harness "${issue.harness}"`;
+      if (issue.why === "harness") return `harness "${issue.harness}" has no Fast mode (only Codex does)`;
+      if (issue.why === "model") return `${of} does not support Fast mode`;
+      if (issue.why === "unverified") {
+        return issue.model === undefined
+          ? `Ensemble cannot tell which model harness "${issue.harness}" would use by default, so it cannot confirm that Fast mode is available`
+          : `Ensemble cannot confirm that ${of} supports Fast mode`;
+      }
+      return `Fast mode is not available for ${of}`;
+    }
   }
 }

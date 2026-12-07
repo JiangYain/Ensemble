@@ -1,9 +1,9 @@
 import type { SessionSummary } from "@shared/types";
 import { describe, expect, it } from "vitest";
 import { holdLayout, memoryOf, type AutoMemory } from "./arrival-hold";
-import { arrive, columnsIn, holder, optionsOf, shapeOf, WINDOWS } from "./arrival.columns.fixtures";
+import { agentsOf, arrive, columnsIn, holder, optionsOf, shapeOf, WINDOWS } from "./arrival.columns.fixtures";
 import { agent, moved, roots, spot } from "./arrival.fixtures";
-import { layoutScene, type Area, type LayoutOptions, type SceneLayout } from "./layout";
+import { boundsOf, layoutScene, type Area, type LayoutOptions, type SceneLayout } from "./layout";
 import { overlapsOf, session } from "./layout.fixtures";
 
 /**
@@ -17,12 +17,12 @@ const DESK = optionsOf(WINDOWS[0]!.area);
 const COMPACT = optionsOf(WINDOWS[4]!.area);
 const pointsOf = (layout: SceneLayout): [string, number, number][] => layout.nodes.map((n) => [n.id, n.x, n.y]);
 
-/** 直接走 `holdLayout`（不经 HeldLayout）：逐个到达，返回最后的记忆、布局与见过的节点。 */
-function grow(sessions: readonly SessionSummary[], options: LayoutOptions): { memory: AutoMemory; layout: SceneLayout; known: Set<string> } {
+/** 先载入一批会话，再经 holdLayout 逐个追加，保留返回的记忆。 */
+function grow(sessions: readonly SessionSummary[], options: LayoutOptions, initial: number): { memory: AutoMemory; layout: SceneLayout; known: Set<string> } {
   const known = new Set<string>();
   let memory: AutoMemory | undefined;
   let layout: SceneLayout | undefined;
-  for (let k = 1; k <= sessions.length; k++) {
+  for (let k = initial; k <= sessions.length; k++) {
     const held = holdLayout(layoutScene(sessions.slice(0, k), options), memory, (id) => known.has(id), options.area);
     memory = held.memory;
     layout = held.layout;
@@ -83,8 +83,9 @@ describe("重置与整体重排", () => {
 
   it("三类整体重排照常触发，记忆里也没有“按列长”的标记（紧凑排布，14 个根）", () => {
     const all = roots(KEY, 14);
-    const grown = grow(all, COMPACT);
+    const grown = grow(all, COMPACT, 7);
     expect(grown.memory.grid).toBe(true);
+    expect(columnsIn(grown.layout).length, "已从紧凑格点长出了第二列").toBeGreaterThan(1);
     // 旧：第二列开出来之后记着它（`Set(["origin:cursor:a"])`），整体重排再清掉。LAYOUT6 的规则只看卡片的位置，不再写这个标记
     // （字段与类型还在，旧的记忆照样能读），所以这里是“从不记着”；下面三类整体重排触发的断言原样保留。
     expect(grown.memory.columns, "不再记着“按列长”").toBeUndefined();
@@ -122,15 +123,16 @@ describe("重置与整体重排", () => {
   });
 });
 
-describe("刷新后载入的多列格点排布上追加根会话：照规则走，每一步都不比不给取景区域时更难看全（第 7、24、60 个载入之后再追加 12 个）", () => {
-  // 旧（LAYOUT3）：与不给取景区域时逐点一致——“多列的格点从不另起列”。LAYOUT6 的 B 部分（载入后追加）明确改掉了这一条：载入的格点上追加的根会话
-  // 与逐个到达用同一条规则（先填空格、再长一行或另起一列，看哪个让整体更全），不再无条件接着格点的下一格。
-  // 新的约定：载入本身一样；每一步已有的卡不动、只多一张、不重叠；整体的“全入画”比例不低于不给取景区域时同一步的比例（规则就是为了它选方向）。
+describe("刷新后载入 7、24、60 个根会话再逐个追加 12 个，比较各步的入画比例与形状", () => {
   const runs = (load: number, options: LayoutOptions): { withArea: SceneLayout[]; without: SceneLayout[] } => {
     const all = roots(KEY, load + 12);
     return { withArea: arrive(all, options, undefined, load), without: arrive(all, options, "none", load) };
   };
   const fullFit = (layout: SceneLayout, area: Area): number => Math.min(1, area.w / layout.bounds.w, area.h / layout.bounds.h);
+  const shapeDistance = (layout: SceneLayout, area: Area): number => {
+    const { w, h } = boundsOf(agentsOf(layout));
+    return Math.abs(Math.log((w / h) / (area.w / area.h)));
+  };
 
   for (const { name, area } of WINDOWS) {
     for (const load of [7, 24, 60]) {
@@ -152,7 +154,13 @@ describe("刷新后载入的多列格点排布上追加根会话：照规则走�
             expect(layout.nodes.length - before.nodes.length, `第 ${i} 步：只多一张`).toBe(1);
           }
           expect(overlapsOf(layout), `第 ${i} 步：不重叠`).toEqual([]);
-          expect(fullFit(layout, area), `第 ${i} 步：不比不给取景区域时更难看全`).toBeGreaterThanOrEqual(fullFit(without[i]!, area) - 1e-9);
+          const baseline = without[i]!;
+          const difference = fullFit(layout, area) - fullFit(baseline, area);
+          // 入画比例差在 0.05 个百分点以内时按来源块形状选方向（arrival-grow.ts）。
+          expect(difference, `第 ${i} 步的入画比例差`).toBeGreaterThanOrEqual(-0.0005);
+          if (difference < -1e-9) {
+            expect(shapeDistance(layout, area), `第 ${i} 步持平时应选更接近取景区域的形状`).toBeLessThan(shapeDistance(baseline, area) - 0.05);
+          }
         });
       });
     }

@@ -57,7 +57,7 @@ function make(
 }
 
 describe("workspaces（按 Main Agent 隔离的工作空间聚合与切换）", () => {
-  it("按根来源聚合会话（嵌套子会话归到根 Main Agent），并按 running > attention > working > 最新活跃排序", () => {
+  it("按根来源聚合，两个进行中的 Main Agent 交替收到活动时保持顺序", () => {
     const sDone = make("ses_1", "cursor:a", { phase: "done", updatedAt: "2026-11-16T12:00:00.000Z", hostTitle: "旧任务" });
     const sRunParent = make("ses_2", "codex:b", { phase: "done", updatedAt: "2026-11-16T09:00:00.000Z", hostTitle: "进行中任务", host: "codex", workspace: "C:\\repo" });
     const sRunChild = make("ses_3", "pi:nested", { phase: "running", updatedAt: "2026-11-16T09:05:00.000Z", parentSessionId: "ses_2" });
@@ -70,6 +70,11 @@ describe("workspaces（按 Main Agent 隔离的工作空间聚合与切换）", 
     expect(workspaces[0]!.running).toBe(1);
     expect(workspaces[0]!.hostTitle).toBe("进行中任务");
     expect(workspaces[0]!.workspace).toBe("C:\\repo");
+    const cursorRunning = { ...sReady, phase: "running" as const, updatedAt: "2026-11-16T11:01:00.000Z" };
+    for (const codexUpdatedAt of [sRunChild.updatedAt, "2026-11-16T11:02:00.000Z"]) {
+      const next = buildWorkspaces([cursorRunning, { ...sRunChild, updatedAt: codexUpdatedAt }, sRunParent, sDone]);
+      expect(next.map((w) => w.key)).toEqual(["codex:b", "cursor:c", "cursor:a"]);
+    }
   });
 
   it("resolveWorkspace：首次打开默认进入最活跃/最近的单个 Main Agent，不把全部历史混在一起", () => {

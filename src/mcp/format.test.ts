@@ -60,6 +60,13 @@ describe("session text", () => {
     expect(renderSessionLine(toSummary(simulated))).toContain("[DSH (simulated)]");
   });
 
+  it("writes the Antigravity CLI harness (id agy) by its product name, not as “Agy”", () => {
+    const real = build(() => {}, { harness: "agy" }).state;
+    expect(renderSessionLine(toSummary(real))).toContain("[Antigravity CLI]");
+    const simulated = build(() => {}, { harness: "agy", runtime: "fixture" }).state;
+    expect(renderSessionLine(toSummary(simulated))).toContain("[Antigravity CLI (simulated)]");
+  });
+
   it("shows a Full Access session without anything that waits on the user", () => {
     const { state, log } = build(
       (l) => {

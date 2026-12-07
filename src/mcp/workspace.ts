@@ -58,7 +58,7 @@ export function isHomeOrRootDirectory(dir: string, home: string = homedir()): bo
  * 其余宿主（Codex、Claude Code、Pi 等每个会话各起一个桥进程）的 roots 照旧采信，行为不变。
  */
 export function hostRootsIdentifyConversation(host: OriginHost): boolean {
-  return host !== "cursor";
+  return host !== "cursor" && host !== "antigravity";
 }
 
 /**

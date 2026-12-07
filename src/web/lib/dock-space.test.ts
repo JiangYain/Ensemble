@@ -5,8 +5,8 @@ import { describe, expect, it } from "vitest";
  * 方案 A 布局与留白守卫（读 CSS 文本，不渲染）：
  * - 已彻底移除原来的底部居中浮空胶囊 Dock，画布右下角是 32px 直角图纸比例尺（.canvas-scale），
  *   多选时画布底中浮现像素级等高（32px）且共底线的直角对齐标尺（.arrange）；
- * - 聚焦页底部只留 20px（窄屏 12px），仅当无侧栏且存在浮动状态提示时让出 52px；
- * - 概览 toast 贴近右下角比例尺上方（56px，窄屏 52px），聚焦页 toast 贴输入区上沿；
+ * - 聚焦页底部留 20px（窄屏 12px），有浮动状态提示时让出 56px；
+ * - toast 门户到 body：四周 16px，底边由脚本按看得见的底栏（比例尺 / 对齐条 / 输入区）实测，限高、溢出才内滚（样式在 editorial.css）；
  * - 左侧栏选中态纯净无左侧竖条、顶栏不放 Ctrl K 按钮。
  */
 
@@ -37,9 +37,9 @@ function declarations(text: string, selector: string): string | undefined {
 describe("方案 A 留白与 toast：告别底部浮空胶囊 Dock", () => {
   const narrow = block(editorial, "@media (max-width: 640px)");
 
-  it(".focus 的底部：无提示 20px、窄屏 12px；仅在无侧栏且存在浮动状态提示时让出 52px", () => {
+  it(".focus 的底部：无提示 20px、窄屏 12px；有浮动状态提示时让出 56px", () => {
     expect(declarations(editorial, ".focus")).toBe("bottom: 20px;");
-    expect(declarations(editorial, '.app:has(.status-notices[data-place="floating"]) .focus')).toBe("bottom: 52px;");
+    expect(declarations(editorial, '.app:has(.status-notices[data-place="floating"]) .focus')).toBe("bottom: 56px;");
     expect(declarations(narrow, ".focus")).toBe("bottom: 12px;");
   });
 
@@ -85,14 +85,27 @@ describe("方案 A 留白与 toast：告别底部浮空胶囊 Dock", () => {
     expect(workspace).not.toContain(".rail-kbd-btn");
   });
 
-  it("概览的 toast 避开右下角比例尺（56px，窄屏 52px）；聚焦页 toast 贴输入区上沿", () => {
-    expect(declarations(editorial, ".toasts")).toBe("bottom: 56px;");
-    expect(declarations(narrow, ".toasts")).toBe("left: 12px; right: 12px; bottom: 52px;");
-    expect(declarations(editorial, '.app[data-view="session"] .toasts')).toBe("bottom: 20px;");
-    expect(declarations(editorial, ".composer")).toBe("anchor-name: --composer;");
-    const supported = block(editorial, "@supports (anchor-name: --composer)");
-    const anchored = declarations(supported, '.app[data-view="session"] .toasts');
-    expect(anchored).toBe("bottom: calc(anchor(--composer top, 12px) + 8px);");
+  it("toast：右、下各 16px（底边是脚本实测的 --toast-bottom），限宽限高保证左、上也至少 16px；溢出才开内滚并接管鼠标", () => {
+    const stack = declarations(editorial, ".toasts") ?? "";
+    expect(stack).toContain("right: var(--toast-right, 16px);");
+    expect(stack).toContain("bottom: var(--toast-bottom, 16px);");
+    expect(stack).toContain("max-width: calc(100vw - 32px);");
+    expect(stack).toMatch(/max-height:\s*var\(--toast-max,\s*min\(50vh,\s*calc\(100vh - 32px\)\)\);/);
+    // 可见视口高度（dvh）优先，回退是上面的 vh。
+    expect(declarations(block(editorial, "@supports (height: 100dvh)"), ".toasts")).toMatch(/max-height:\s*var\(--toast-max,\s*min\(50dvh,\s*calc\(100dvh - 32px\)\)\);/);
+    const overflowing = declarations(editorial, ".toasts[data-overflow]") ?? "";
+    expect(overflowing).toContain("overflow-y: auto;");
+    expect(overflowing).toContain("pointer-events: auto;");
+    // 单条通知的宽度也守着左右 16px，且不再是窄屏专用的 100%（百分比会让堆栈的宽度循环依赖于自己的内容）。
+    expect(editorial).toMatch(/(?:^|[{}])\s*\.toast\s*\{[^{}]*max-width:\s*min\(440px,\s*calc\(100vw - 32px\)\);/);
+    expect(declarations(narrow, ".toast")).toBeUndefined();
+  });
+
+  it("toast 已门户到 body：.app 祖先选择器、CSS 锚点与写死的 56 / 52 / 20px 底偏移都不再有", () => {
+    expect(declarations(narrow, ".toasts")).toBeUndefined();
+    expect(editorial).not.toContain('.app[data-view="session"] .toasts');
+    expect(editorial).not.toMatch(/anchor-name|anchor\(/);
+    expect(editorial).not.toMatch(/\.toasts\s*\{[^}]*bottom:\s*(?:56|52|20)px/);
   });
 });
 

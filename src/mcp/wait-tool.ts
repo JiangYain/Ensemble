@@ -41,7 +41,7 @@ export function registerWaitTool(server: McpServer, deps: WaitToolDeps): void {
     async (args, extra) =>
       deps.guard("wait", extra, args, async (call) => {
         const everyone = args.sessionIds?.length ? [] : sessionsOfOrigin(await fetchAllSessions(deps.client), call);
-        // 默认的等待范围不含已归档的会话：归档的都是已结束的，既不用等，也不该把下面“都已结束”的清单撑大；点名的 sessionIds 不受影响。
+        // 默认的等待范围不含已归档的会话：归档的都是已结束或待命（无在途运行）的，既不用等，也不该把下面“都已结束”的清单撑大；点名的 sessionIds 不受影响。
         const mine = everyone.filter((session) => !session.archivedAt);
         const ids = args.sessionIds?.length ? args.sessionIds : mine.filter((session) => !isSessionSettled(session)).map((session) => session.id);
         if (ids.length === 0) {
@@ -49,7 +49,7 @@ export function registerWaitTool(server: McpServer, deps: WaitToolDeps): void {
             return {
               text:
                 everyone.length > 0
-                  ? "Nothing to wait for — all of your sessions in this conversation are archived (finished). `status` with `includeArchived: true` lists them, and `read` still works on them."
+                  ? "Nothing to wait for — all of your sessions in this conversation are archived (finished or idle). `status` with `includeArchived: true` lists them, and `read` still works on them."
                   : "Nothing to wait for — you have no delegated sessions in this conversation.",
             };
           }

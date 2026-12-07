@@ -230,40 +230,24 @@ describe("小家族 · golden 的全部格点用例与真实画布：线不穿�
   });
 });
 
-describe("真实画布的缩放不退化（对 LAYOUT2 之前的默认缩放）", () => {
-  // 取景区域与 layout.real.test.ts 一致（对应 1440×900、1920×1080、1280×720 的窗口）；数字是 LAYOUT2 之前量出来的默认缩放（取景后）。
-  const windows = [
-    { w: 1088, h: 710 },
-    { w: 1568, h: 890 },
-    { w: 928, h: 530 },
-  ] as const;
-  // 家族都不在竖排界线内（11、12、16、37 个子会话）或根本没有家族的画布：缩放必须与之前一样。
-  const unchanged: Record<string, readonly [number, number, number]> = {
-    "70b49d0d": [0.378, 0.51, 0.304],
-    "299997f3": [0.66, 0.836, 0.498],
-    "88e325d7": [0.592, 0.813, 0.481],
-    "7c1805af": [0.795, 1, 0.669],
+describe("Main Agent 固定在左侧时，真实画布的默认缩放", () => {
+  const windows = [{ w: 1088, h: 710 }, { w: 1568, h: 890 }, { w: 928, h: 530 }];
+  // 在固定来源列、保留小家族竖排的前提下守住各取景区域的实测缩放。
+  const minimum: Record<string, readonly [number, number, number]> = {
+    "70b49d0d": [0.378, 0.510, 0.304],
+    "7295d4f1": [0.482, 0.630, 0.373],
+    "299997f3": [0.592, 0.813, 0.481],
+    "88e325d7": [0.564, 0.813, 0.481],
+    "7c1805af": [0.765, 0.959, 0.571],
     "71e659dc": [1, 1, 1],
   };
-  // 7295d4f1 里有 8 个只带 1 个子会话的根，以及那棵 21 个后代的大家族里 6 个后代数为 1 ~ 2 的非根父会话；它们的子会话现在竖排成列、装箱少了灵活性，整张网格多一行：
-  // 1920 与 1280 下略降（71.0 → 66.6%、42.0 → 39.7%），这里钉住新的数字。
-  const slightlyLower: Record<string, readonly [number, number, number]> = { "7295d4f1": [0.493, 0.666, 0.397] };
-
-  for (const [table, entries] of [
-    ["缩放与之前一样", unchanged],
-    ["缩放略降（已知）", slightlyLower],
-  ] as const) {
-    for (const [name, expected] of Object.entries(entries)) {
-      it(`${name} · ${table}`, () => {
-        const canvas = REAL_CANVASES.find((candidate) => candidate.name.startsWith(name));
-        expect(canvas, `没有这块真实画布 ${name}`).toBeDefined();
-        windows.forEach((area, i) => {
-          const layout = layoutScene(realSessions(canvas!), { area, grid: true, hideContextNodes: true });
-          const shown = fitScale(layout.bounds, area, MIN_ZOOM, true);
-          // 差不到 0.1 个百分点（取景缩放的取整）。
-          expect(shown, `${name} @ ${area.w}×${area.h}`).toBeGreaterThanOrEqual((expected[i] as number) - 0.001);
-        });
+  for (const canvas of REAL_CANVASES) {
+    it(canvas.name, () => {
+      windows.forEach((area, i) => {
+        const layout = layoutScene(realSessions(canvas), { area, grid: true, hideContextNodes: true });
+        const shown = fitScale(layout.bounds, area, MIN_ZOOM, true);
+        expect(shown, `${canvas.name} @ ${area.w}×${area.h}`).toBeGreaterThanOrEqual(minimum[canvas.name]![i]! - 0.001);
       });
-    }
+    });
   }
 });

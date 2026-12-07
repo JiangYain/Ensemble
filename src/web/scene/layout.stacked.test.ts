@@ -54,7 +54,7 @@ describe("stacksSingles · 判定", () => {
 });
 
 describe("layoutScene · 少量根会话（规划式排布）", () => {
-  it("1440×900 下 5 个根会话不再是单列竖堆：排成网格，来源卡在上居中，同一列的卡左缘相同", () => {
+  it("1440×900 下 5 个根会话在来源卡右侧排成多列，同一列的卡左缘相同", () => {
     const layout = layoutScene(singles(5), { area: AREA_1440, ...options });
     expect(layout.grid).toBe(true);
     const xs = agentsOf(layout).map((n) => n.x);
@@ -64,7 +64,7 @@ describe("layoutScene · 少量根会话（规划式排布）", () => {
     const min = Math.min(...xs);
     for (const x of xs) expect((x - min) % pitch).toBe(0);
     const origin = layout.nodes.find((n) => n.id === originNodeId("cursor:few"))!;
-    expect(origin.y).toBe(0);
+    expect(origin.x + origin.w).toBeLessThan(min);
     expect(overlapsOf(layout)).toEqual([]);
   });
 

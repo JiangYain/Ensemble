@@ -40,8 +40,6 @@ interface Family {
 }
 
 const ENFORCEMENT = ["enforced", "advisory", "none"];
-const VERIFICATION = ["live", "declared", "none"];
-
 /** 运行时按类型拼出的键族；这里逐一列出，保证每个取值两种语言都有文案。 */
 const FAMILIES: Family[] = [
   { prefix: "access.", values: ["read_only", "full"] },
@@ -58,10 +56,10 @@ const FAMILIES: Family[] = [
   { prefix: "file.", values: ["created", "modified", "deleted", "renamed"] },
   { prefix: "focus.tab.", values: ["timeline", "task", "summary", "info"] },
   { prefix: "git.part.", values: ["staged", "unstaged", "untracked", "conflicted"] },
-  { prefix: "harness.", values: ["cursor", "codex", "pi", "claude", "opencode", "dsh", "fixture"] },
+  { prefix: "harness.", values: ["cursor", "codex", "pi", "claude", "opencode", "dsh", "agy", "fixture"] },
   { prefix: "harness.status.", values: ["ready", "needs_setup", "unavailable", "checking"] },
   { prefix: "msg.kind.", values: ["task", "steer", "follow_up"] },
-  { prefix: "native.", values: ["cursor-agent", "codex-thread", "pi-session", "claude-session", "opencode-session", "dsh-session"] },
+  { prefix: "native.", values: ["cursor-agent", "codex-thread", "pi-session", "claude-session", "opencode-session", "dsh-session", "agy-session"] },
   { prefix: "origin.refLabel.", values: ["session", "thread", "conversation"] },
   { prefix: "origin.workspaceFrom.", values: ["host-record", "mcp-roots", "delegate-cwd"] },
   { prefix: "phase.", values: ["ready", "starting", "queued", "running", "done", "failed", "cancelled", "stopped", "lost"] },
@@ -70,8 +68,6 @@ const FAMILIES: Family[] = [
   { prefix: "queue.", values: ["run_in_progress", "turn_boundary", "session_starting", "capacity"] },
   { prefix: "run.marker.", values: ["queued", "started", "completed", "failed", "cancelled"] },
   { prefix: "tool.status.", values: ["running", "completed", "failed", "cancelled", "unfinished"] },
-  { prefix: "verify.", values: VERIFICATION },
-  { prefix: "verify.tip.", values: VERIFICATION },
 ];
 
 /** 服务端会发出的、界面有本地化标题的状态码。 */
@@ -174,6 +170,11 @@ const SETUP_CODES = [
   "dsh_unsupported",
   "dsh_no_models",
   "dsh_probe_failed",
+  "agy_missing",
+  "agy_auth_required",
+  "agy_no_models",
+  "agy_unsupported",
+  "agy_probe_failed",
   "cursor_sdk_missing",
   "cursor_login_required",
   "cursor_auth_rejected",

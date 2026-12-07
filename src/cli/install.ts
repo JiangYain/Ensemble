@@ -1,11 +1,11 @@
 import { existsSync } from "node:fs";
 import { cp, mkdir, readFile, readdir, rename, rm, stat, writeFile, copyFile } from "node:fs/promises";
-import { dirname, join, relative, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CURSOR_SDK_VERSION } from "@shared/constants";
 import { errorMessage } from "@shared/format";
 import { resolveCodexLaunch } from "../server/executors/codex-rpc";
-import { runCapture, type CaptureResult } from "../server/executors/process";
+import { resolveNpmCommandEntry, runCapture, type CaptureResult } from "../server/executors/process";
 
 /**
  * 把本插件安装到宿主里。
@@ -84,7 +84,7 @@ function findNpmCli(env: NodeJS.ProcessEnv = process.env): string | undefined {
     join(dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js"),
     join(dirname(process.execPath), "..", "lib", "node_modules", "npm", "bin", "npm-cli.js"),
   ];
-  return candidates.find((candidate) => existsSync(candidate));
+  return candidates.find((candidate) => existsSync(candidate)) ?? resolveNpmCommandEntry("npm", env);
 }
 
 export function defaultDeps(options: { pluginRoot: string; userHome: string; runtimeDir: string; version: string; env?: NodeJS.ProcessEnv }): InstallDeps {
@@ -136,7 +136,7 @@ function lastLines(text: string, lines = 6): string {
 }
 
 /** 目录是不是 Ensemble 自己装的（有安装标记）。 */
-async function readMarker(dir: string): Promise<{ version?: string } | undefined> {
+export async function readMarker(dir: string): Promise<{ version?: string } | undefined> {
   try {
     const value = await readJson(join(dir, INSTALL_MARKER));
     return isRecord(value) && value["name"] === PLUGIN_NAME ? { ...(typeof value["version"] === "string" ? { version: value["version"] } : {}) } : undefined;
@@ -158,7 +158,7 @@ export function verifySource(deps: InstallDeps): string | undefined {
  * 把插件内容同步到目标目录。逐个文件覆盖，而不是整目录替换：
  * 宿主拉起的 MCP 桥可能把目标目录当作工作目录，Windows 上这样的目录不能被改名或删除。
  */
-async function syncPlugin(deps: InstallDeps, target: string, force: boolean): Promise<void> {
+export async function syncPlugin(deps: InstallDeps, target: string, force: boolean, markerSource = deps.pluginRoot): Promise<void> {
   const existing = existsSync(target);
   if (existing && !(await readMarker(target)) && !force) {
     const entries = await readdir(target).catch(() => []);
@@ -186,7 +186,7 @@ async function syncPlugin(deps: InstallDeps, target: string, force: boolean): Pr
   }
   await writeFile(
     join(target, INSTALL_MARKER),
-    `${JSON.stringify({ name: PLUGIN_NAME, version: deps.version, installedAt: deps.now().toISOString(), source: deps.pluginRoot }, null, 2)}\n`,
+    `${JSON.stringify({ name: PLUGIN_NAME, version: deps.version, installedAt: deps.now().toISOString(), source: markerSource }, null, 2)}\n`,
     "utf8",
   );
 }
@@ -241,6 +241,16 @@ async function backupFile(file: string, now: Date): Promise<string> {
   const backup = `${file}.ensemble-backup-${stamp(now)}`;
   await copyFile(file, backup);
   return backup;
+}
+
+/** 仅刷新已登记且确实指向这份插件的 Codex 缓存。 */
+export async function installedCodexSelector(userHome: string): Promise<string | undefined> {
+  const { data, name } = await readMarketplace(codexMarketplaceFile(userHome));
+  const plugins: unknown = data?.plugins;
+  if (!Array.isArray(plugins)) return undefined;
+  const match = plugins.some((p: unknown) => isRecord(p) && p.name === PLUGIN_NAME && isRecord(p.source) &&
+    p.source.source === "local" && typeof p.source.path === "string" && relative(codexPluginDir(userHome), resolve(userHome, p.source.path)) === "");
+  return match ? `${PLUGIN_NAME}@${name}` : undefined;
 }
 
 async function upsertMarketplace(deps: InstallDeps, entry: MarketplaceEntry): Promise<{ name: string; changed: boolean; backup?: string }> {

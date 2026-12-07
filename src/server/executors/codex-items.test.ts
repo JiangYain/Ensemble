@@ -163,8 +163,11 @@ describe("usageOf", () => {
     expect(usage?.usage).toMatchObject({ totalTokens: 0, inputTokens: 0, outputTokens: 0 });
   });
 
-  it("returns nothing without a total", () => {
+  it("returns nothing without a total, and leaves outputTokens undefined when not reported", () => {
     expect(usageOf({ last: breakdown(1) }, undefined)).toBeUndefined();
+    const inputOnly = usageOf({ total: { inputTokens: 400, totalTokens: 400 } }, undefined);
+    expect(inputOnly?.usage.inputTokens).toBe(400);
+    expect(inputOnly?.usage.outputTokens).toBeUndefined();
   });
 });
 
@@ -226,6 +229,16 @@ describe("model selection", () => {
     expect(entry).toMatchObject({ model: "gpt-x", info: { id: "gpt-x", label: "GPT X", efforts: ["low", "medium", "high"], defaultEffort: "medium", isDefault: true } });
     expect(toModelEntry({ model: "single", supportedReasoningEfforts: [{ reasoningEffort: "low" }] })?.info.efforts).toBeUndefined();
     expect(toModelEntry({})).toBeUndefined();
+  });
+
+  it("reads Fast support and its description from the model, with a fallback for older catalogs", () => {
+    const priority = { id: "priority", name: "Fast", description: "Faster responses, higher usage" };
+    const read = (fields: Record<string, unknown>) => toModelEntry({ id: "m", ...fields })?.info;
+    expect(read({ serviceTiers: [null, { id: "other" }, priority] })).toMatchObject({ supportsFast: true, fastDescription: priority.description });
+    expect(read({ additionalSpeedTiers: ["fast"] })).toEqual({ id: "m", label: "m", supportsFast: true });
+    expect(read({ serviceTiers: [{ id: "other", name: "Fast" }], defaultServiceTier: "priority" })).toEqual({ id: "m", label: "m", supportsFast: false });
+    expect(read({ defaultServiceTier: "priority" })).not.toHaveProperty("supportsFast");
+    expect(read({ additionalSpeedTiers: "fast" })).not.toHaveProperty("supportsFast");
   });
 });
 

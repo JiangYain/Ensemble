@@ -20,6 +20,9 @@ interface Spec {
   parent?: string;
   /** 缺省 = 已结束 */
   finished?: boolean;
+  /** 给了阶段（与未确认的消息数），“是否已结束”就由 isFinishedSession 按它们算，与真实摘要同一个口径；此时不再看 finished。 */
+  phase?: SessionPhase;
+  pending?: number;
   archived?: boolean;
   /** 最后活动距现在多少天，缺省 30 */
   ageDays?: number;
@@ -38,7 +41,7 @@ function treeOf(specs: readonly Spec[]): ArchiveTree {
         id,
         parentSessionId: spec.parent,
         archived: spec.archived === true,
-        finished: spec.finished !== false,
+        finished: spec.phase !== undefined ? isFinishedSession({ phase: spec.phase, messages: { total: 1, pending: spec.pending ?? 0 } }) : spec.finished !== false,
         activityMs: spec.activityMs ?? NOW - (spec.ageDays ?? 30) * DAY,
       };
     },
@@ -65,14 +68,19 @@ describe("isFinishedSession", () => {
     }
   });
 
-  it("does not count ready or any in-progress phase", () => {
-    const unfinished: SessionPhase[] = ["ready", "starting", "queued", "running"];
+  it("counts a ready (standby) session too: it is still open, but nothing is running in it", () => {
+    expect(isFinishedSession(summaryOf({ phase: "ready" }))).toBe(true);
+  });
+
+  it("does not count any in-progress phase", () => {
+    const unfinished: SessionPhase[] = ["starting", "queued", "running"];
     for (const phase of unfinished) expect(isFinishedSession(summaryOf({ phase })), phase).toBe(false);
   });
 
-  it("does not count a session that still has a message nobody has confirmed, whatever its phase", () => {
+  it("does not count a session that still has a message nobody has confirmed, whatever its phase, ready included", () => {
     expect(isFinishedSession(summaryOf({ phase: "done", pending: 1 }))).toBe(false);
     expect(isFinishedSession(summaryOf({ phase: "lost", pending: 2 }))).toBe(false);
+    expect(isFinishedSession(summaryOf({ phase: "ready", pending: 1 }))).toBe(false);
   });
 });
 
@@ -91,6 +99,12 @@ describe("archiveNodeOf", () => {
 
   it("treats a timestamp it cannot read as activity that never ages out", () => {
     expect(archiveNodeOf(summaryOf({ updatedAt: "not a time" })).activityMs).toBe(Number.POSITIVE_INFINITY);
+  });
+
+  it("marks a ready session as finished (it can be archived) unless a message of it is unconfirmed, and a running one as not", () => {
+    expect(archiveNodeOf(summaryOf({ phase: "ready" })).finished).toBe(true);
+    expect(archiveNodeOf(summaryOf({ phase: "ready", pending: 1 })).finished).toBe(false);
+    expect(archiveNodeOf(summaryOf({ phase: "running" })).finished).toBe(false);
   });
 });
 
@@ -151,6 +165,54 @@ describe("planArchive", () => {
 
   it("does nothing for an empty request", () => {
     expect(planArchive(treeOf([{ id: "a" }]), [])).toEqual({ changed: [], skipped: [] });
+  });
+});
+
+// 待命（ready）是用户决定可以归档的：会话还开着，但此刻没有在工作；有待确认的消息时才和在工作的一样挡着（原因 active）。
+describe("planArchive and a ready (standby) session", () => {
+  it("archives a ready session on its own, like a finished one", () => {
+    const tree = treeOf([{ id: "idle", phase: "ready" }, { id: "other", phase: "done" }]);
+    expect(planArchive(tree, ["idle"])).toEqual({ changed: ["idle"], skipped: [] });
+  });
+
+  it("carries a ready child along with its finished parent, and a ready parent takes its whole subtree with it", () => {
+    const tree = treeOf([
+      { id: "root", phase: "done" },
+      { id: "idle_kid", parent: "root", phase: "ready" },
+      { id: "kid_of_idle", parent: "idle_kid", phase: "done" },
+      { id: "idle_grandkid", parent: "idle_kid", phase: "ready" },
+    ]);
+    expect(planArchive(tree, ["root"])).toEqual({ changed: ["root", "idle_kid", "kid_of_idle", "idle_grandkid"], skipped: [] });
+    expect(planArchive(tree, ["idle_kid"])).toEqual({ changed: ["idle_kid", "kid_of_idle", "idle_grandkid"], skipped: [] });
+  });
+
+  it("archives several ready sessions named together, and still skips the ones that are working or have an unconfirmed message, as active", () => {
+    const tree = treeOf([
+      { id: "a", phase: "ready" },
+      { id: "b", phase: "ready" },
+      { id: "c", phase: "ready", pending: 1 },
+      { id: "d", phase: "running" },
+    ]);
+    expect(planArchive(tree, ["a", "b", "c", "d"])).toEqual({
+      changed: ["a", "b"],
+      skipped: [
+        { id: "c", reason: "active" },
+        { id: "d", reason: "active" },
+      ],
+    });
+  });
+
+  it("is held back as active by a message nobody has confirmed, and its finished child can still be archived by itself", () => {
+    const tree = treeOf([{ id: "root", phase: "ready", pending: 1 }, { id: "kid", parent: "root", phase: "done" }]);
+    expect(planArchive(tree, ["root"])).toEqual({ changed: [], skipped: [{ id: "root", reason: "active" }] });
+    expect(planArchive(tree, ["kid"])).toEqual({ changed: ["kid"], skipped: [] });
+  });
+
+  it("keeps a finished parent where it is when a ready child below it has a message nobody has confirmed, but not when the child is plainly ready", () => {
+    const unconfirmed = treeOf([{ id: "root", phase: "done" }, { id: "idle_kid", parent: "root", phase: "ready", pending: 2 }]);
+    expect(planArchive(unconfirmed, ["root"])).toEqual({ changed: [], skipped: [{ id: "root", reason: "active" }] });
+    const plain = treeOf([{ id: "root", phase: "done" }, { id: "idle_kid", parent: "root", phase: "ready" }]);
+    expect(planArchive(plain, ["root"])).toEqual({ changed: ["root", "idle_kid"], skipped: [] });
   });
 });
 
@@ -262,6 +324,34 @@ describe("planRetention", () => {
     const tree = treeOf([{ id: "unknown", activityMs: Number.POSITIVE_INFINITY }, { id: "old", ageDays: 400 }]);
     expect(planRetention(tree, { keepDays: 30, keepCount: null }, NOW)).toEqual(["old"]);
     expect(planRetention(tree, { keepDays: null, keepCount: 1 }, NOW)).toEqual(["old"]);
+  });
+});
+
+describe("planRetention and a ready (standby) session", () => {
+  it("keepDays archives a ready tree that has been quiet for longer than that, like a finished one", () => {
+    const tree = treeOf([{ id: "idle_old", phase: "ready", ageDays: 45 }, { id: "idle_new", phase: "ready", ageDays: 3 }]);
+    expect(planRetention(tree, { keepDays: 30, keepCount: null }, NOW)).toEqual(["idle_old"]);
+  });
+
+  it("keepCount archives ready trees beyond the slots; one with an unconfirmed message holds a slot without ever being archived", () => {
+    const tree = treeOf([
+      { id: "a", phase: "ready", ageDays: 1 },
+      { id: "b", phase: "ready", ageDays: 2, pending: 1 },
+      { id: "c", phase: "ready", ageDays: 3 },
+      { id: "d", phase: "done", ageDays: 4 },
+    ]);
+    // b 占第二个名额（它自己不归档），所以 c、d 都在名额之外；b 若不占名额，c 就留下了，只会归档 d。
+    expect(planRetention(tree, { keepDays: null, keepCount: 2 }, NOW)).toEqual(["c", "d"]);
+  });
+
+  it("archives a tree whose members are all ready or finished, but never one with a working member, however old", () => {
+    const tree = treeOf([
+      { id: "root", phase: "ready", ageDays: 90 },
+      { id: "busy", parent: "root", phase: "running", ageDays: 90 },
+      { id: "calm", phase: "ready", ageDays: 90 },
+      { id: "calm_kid", parent: "calm", phase: "done", ageDays: 90 },
+    ]);
+    expect(planRetention(tree, { keepDays: 30, keepCount: null }, NOW)).toEqual(["calm"]);
   });
 });
 

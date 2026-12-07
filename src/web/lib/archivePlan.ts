@@ -5,7 +5,7 @@ import { indexSessions, type SessionGraph } from "./sessionGraph";
 /**
  * 归档前在网页里的预判：哪些会话会被归档、哪些不会、为什么。纯函数，只读摘要，不碰 store 与网络。
  *
- * 规则只此一份——“已结束”（isFinishedSession）与“按子树归档”（planArchive）都来自 shared/archive.ts，服务端归档、留存清扫器与这里读的是同一段代码；
+ * 规则只此一份——“已结束”（isFinishedSession，待命也算）与“按子树归档”（planArchive）都来自 shared/archive.ts，服务端归档、留存清扫器与这里读的是同一段代码；
  * 这里只负责把网页手里的未归档摘要造成它要读的那棵树。预判只用来写菜单项、确认框里的数字与“为什么不能归档”：
  * 服务端才是权威（执行时状态可能已变），以服务端回执里的 changed / skipped 为准（见 lib/archive.ts）。
  */
@@ -30,8 +30,11 @@ function indexOf(catalog: readonly SessionSummary[]): Index {
   return { tree, graph };
 }
 
-/** 挡着归档的原因：还在工作 / 待命（会话还开着，不算结束）/ 阶段已结束但还有消息没被确认。 */
-export type BlockReason = "working" | "idle" | "pending";
+/**
+ * 挡着归档的原因：还在工作 / 还有消息没被确认（会话本身可以是任何阶段，待命与已结束的阶段也一样）。
+ * 待命（ready）自己不挡着：用户决定它可以归档，只有它还有消息没被确认时才挡。
+ */
+export type BlockReason = "working" | "pending";
 
 export interface Blocked {
   reason: BlockReason;
@@ -40,21 +43,20 @@ export interface Blocked {
 }
 
 /**
- * 一批会话里挡着归档的原因，只给最主要的一个：在工作的 > 待命的 > 消息未确认的。没有挡着的就返回 undefined。
+ * 一批会话里挡着归档的原因，只给最主要的一个：在工作的 > 消息未确认的。没有挡着的就返回 undefined。
+ * 待命（ready）与已结束的阶段一样可以归档（isFinishedSession），只有它还有消息没被确认时才算进“消息未确认”。
  * 原因都是摘要里的事实（phase 与 messages.pending），不是网页自己编的判断。
  */
 export function blockedBy(members: readonly Pick<SessionSummary, "phase" | "messages">[]): Blocked | undefined {
   let working = 0;
-  let idle = 0;
   let pending = 0;
   for (const member of members) {
     if (isFinishedSession(member)) continue;
+    // 没结束的只有两种：阶段本身在工作；或者阶段不是在工作（待命、已结束），但还有消息没被确认。
     if (member.phase === "starting" || member.phase === "queued" || member.phase === "running") working += 1;
-    else if (member.phase === "ready") idle += 1;
     else pending += 1;
   }
   if (working > 0) return { reason: "working", n: working };
-  if (idle > 0) return { reason: "idle", n: idle };
   if (pending > 0) return { reason: "pending", n: pending };
   return undefined;
 }

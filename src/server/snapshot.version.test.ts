@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { replay, type SessionState } from "@shared/projection";
-import { DAY, lazyHub, NOW, seed, sessionEvents, SpyStore, type SessionFixture } from "./history-fixtures";
+import { appendTo, DAY, lazyHub, NOW, seed, sessionEvents, SpyStore, type SessionFixture } from "./history-fixtures";
 import { buildSnapshot, parseSnapshot, SNAPSHOT_FORMAT } from "./snapshot";
 
 /**
@@ -91,7 +91,7 @@ describe("starting again after an older server rewrote a join's snapshot", () =>
   it("replays the join from its log and keeps both parents, while the others still start from their snapshots", async () => {
     const store = new SpyStore();
     await seed(store, FIXTURES);
-    // 新服务：重放各会话，写下版本 2 的快照。
+    // 新服务重放各会话，写下当前格式的快照。
     await lazyHub(store, { now: NOW }).load();
     // 旧服务随后重放了 j 的日志，把它的快照改写成自己认识的样子（日志没有变，字节数仍然对得上）。
     await store.writeSnapshot("j", writtenByOlderServer(await store.readSnapshot("j")));
@@ -107,4 +107,28 @@ describe("starting again after an older server rewrote a join's snapshot", () =>
     // 重放之后按新格式重写了它。
     expect(parseSnapshot(await store.readSnapshot("j"), "j")?.summary.parentSessionIds).toEqual(["a", "b"]);
   });
+});
+
+it("rebuilds a version-2 summary from the service tier event, then reads the new snapshot cold", async () => {
+  const store = new SpyStore();
+  const events = sessionEvents({ id: "fast", meta: { harness: "codex", requestedFast: true } });
+  appendTo(events, { kind: "session.updated", data: { patch: { fast: true } } }, "executor");
+  for (const event of events) store.append(event);
+  await store.flush();
+  await lazyHub(store, { now: NOW }).load();
+
+  const current = roundTrip(await store.readSnapshot("fast"));
+  const { fast: _omittedByV2, ...oldSummary } = current["summary"] as Record<string, unknown>;
+  await store.writeSnapshot("fast", { ...current, format: 2, summary: oldSummary });
+  store.loads.length = 0;
+  const rebuilt = lazyHub(store, { now: NOW });
+  await rebuilt.load();
+  expect(store.loads).toEqual(["fast"]);
+  expect(rebuilt.summary("fast")?.fast).toBe(true);
+
+  store.loads.length = 0;
+  const cold = lazyHub(store, { now: NOW });
+  await cold.load();
+  expect(store.loads).toEqual([]);
+  expect(cold.summary("fast")?.fast).toBe(true);
 });

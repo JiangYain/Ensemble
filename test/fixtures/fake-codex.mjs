@@ -6,6 +6,8 @@
 //   FAKE_CODEX_ACCOUNT      none → 未登录
 //   FAKE_CODEX_MODELS       none → 模型目录为空
 //   FAKE_CODEX_CONFIG_MODEL 用户配置里的默认模型
+//   FAKE_CODEX_CONFIG_TIER  用户配置里的默认 serviceTier
+//   FAKE_CODEX_REPORTED_TIER 强制线程响应的档位，unreported 模拟没有确认档位的响应
 //   FAKE_CODEX_SANDBOX      windowsSandbox/readiness 的状态（默认 ready）
 //   FAKE_CODEX_OS           initialize 报告的 platformOs（默认随真实系统）
 //   FAKE_CODEX_SANDBOX_TYPE 强制 thread/start 响应里的 sandbox.type（用来模拟“实际沙箱与请求不一致”）
@@ -40,6 +42,8 @@ const MODELS = [
     description: "",
     hidden: false,
     isDefault: true,
+    serviceTiers: [{ id: "priority", name: "Fast", description: "2x speed, increased usage" }],
+    defaultServiceTier: "priority",
     defaultReasoningEffort: "medium",
     supportedReasoningEfforts: [
       { reasoningEffort: "low", description: "" },
@@ -52,6 +56,7 @@ const MODELS = [
     model: "fake-mini",
     displayName: "Fake Mini",
     description: "",
+    serviceTiers: [],
     hidden: false,
     isDefault: false,
     defaultReasoningEffort: "low",
@@ -165,11 +170,13 @@ function startThread(id, params, resuming) {
   const thread = threads.get(threadId);
   const sandbox = params.sandbox ?? "workspace-write";
   const sandboxType = process.env.FAKE_CODEX_SANDBOX_TYPE;
+  const tier = process.env.FAKE_CODEX_REPORTED_TIER ?? params.serviceTier ?? process.env.FAKE_CODEX_CONFIG_TIER
+    ?? MODELS.find((entry) => entry.model === thread.model)?.defaultServiceTier ?? "default";
   reply(id, {
     thread: { id: threadId, path: join(tmpdir(), `${threadId}.jsonl`), cwd: params.cwd, ephemeral: false, name: null, turns: [] },
     model: thread.model,
     modelProvider: "openai",
-    serviceTier: null,
+    serviceTier: tier === "unreported" ? null : tier,
     cwd: params.cwd,
     approvalPolicy: params.approvalPolicy ?? "on-request",
     sandbox: sandboxType ? { ...SANDBOXES[sandbox], type: sandboxType } : SANDBOXES[sandbox],

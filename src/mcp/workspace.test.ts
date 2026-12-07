@@ -91,8 +91,9 @@ describe("isHomeOrRootDirectory", () => {
 });
 
 describe("hostRootsIdentifyConversation", () => {
-  it("只有 Cursor 不算：它的一个桥被所有窗口共用，roots 是它们的并集；其余宿主照旧采信", () => {
+  it("Cursor 与 Antigravity 的全局桥被多个对话共用，不直接拿 roots 当作当前对话的工作区；其余宿主照旧采信", () => {
     expect(hostRootsIdentifyConversation("cursor")).toBe(false);
+    expect(hostRootsIdentifyConversation("antigravity")).toBe(false);
     for (const host of ["codex", "claude", "pi", "vscode", "console", "unknown"] as const) expect(hostRootsIdentifyConversation(host), host).toBe(true);
   });
 });

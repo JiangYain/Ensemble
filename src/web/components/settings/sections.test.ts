@@ -17,8 +17,8 @@ describe("设置分区登记表", () => {
     for (const id of ids) expect(id).toMatch(/^[a-z]+(-[a-z]+)*$/);
   });
 
-  it("现有四个分区，顺序固定：执行端在前（有实质内容的先出现），角色紧随其后（它的选项来自执行端的设置），通用在后，历史排在最末（回看与留存，不影响委派）；窗口默认落在第一项", () => {
-    expect(SECTION_LIST.map((section) => section.id)).toEqual(["executors", "profiles", "general", "history"]);
+  it("配置项在前，历史和版本在后，默认打开执行端", () => {
+    expect(SECTION_LIST.map((section) => section.id)).toEqual(["executors", "profiles", "general", "history", "version"]);
   });
 
   it("SECTION_LIST 就是 SECTIONS：没有第二份清单，也没有漏掉或多出的项", () => {
@@ -27,7 +27,7 @@ describe("设置分区登记表", () => {
   });
 
   it("SettingsSectionId 由登记表推导：加一项它就多一个成员，不用另外维护联合类型", () => {
-    expectTypeOf<SettingsSectionId>().toEqualTypeOf<"executors" | "profiles" | "general" | "history">();
+    expectTypeOf<SettingsSectionId>().toEqualTypeOf<"executors" | "profiles" | "general" | "history" | "version">();
   });
 
   it("每个分区的名字在中英文字典里都有，且互不相同（导航里不能出现两个同名项）", () => {

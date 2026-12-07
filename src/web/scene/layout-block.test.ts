@@ -83,15 +83,15 @@ describe("placeBlock · 摆好一个来源块", () => {
     }
   });
 
-  it("来源卡在左边：在最左一列、竖直居中（偶数行靠上半格），会话从第 2 列起", () => {
+  it("来源占最左一列，在奇数行和偶数行的会话块旁都垂直居中", () => {
     // 5 个会话装进宽 2 的容器是 2 × 3，来源卡在左边就是 3 × 3：来源卡在第 floor((3 − 1) / 2) = 1 行。
     const tree = treeOf(singles(5));
     const placed = placeBlock(tree, "o", { cols: 3, rows: 3, top: false, inner: 2 }, cells);
     expect(placed.get("o")).toEqual({ x: 0, y: cells.pitchY });
     for (let i = 1; i <= 5; i++) expect(placed.get(`s${i}`)!.x).toBeGreaterThanOrEqual(cells.pitchX);
-    // 偶数行：8 个会话装进宽 2 的容器是 2 × 4，来源卡在第 1 行（靠上半格）。
+    // 四行的几何中心在中间两行之间。
     const eight = treeOf(singles(8));
-    expect(placeBlock(eight, "o", { cols: 3, rows: 4, top: false, inner: 2 }, cells).get("o")).toEqual({ x: 0, y: cells.pitchY });
+    expect(placeBlock(eight, "o", { cols: 3, rows: 4, top: false, inner: 2 }, cells).get("o")).toEqual({ x: 0, y: 1.5 * cells.pitchY });
   });
 
   it("没有会话的块：来源卡在原点，只有它一张", () => {

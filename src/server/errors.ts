@@ -16,6 +16,8 @@ export type ErrorCode =
   | "model_settings_unavailable"
   | "model_not_allowed"
   | "effort_not_allowed"
+  | "fast_disabled"
+  | "fast_unsupported"
   | "profile_not_found"
   | "profile_unusable"
   | "depth_exceeded"
@@ -38,10 +40,14 @@ const STATUS: Record<ErrorCode, number> = {
   model_settings_unavailable: 422,
   model_not_allowed: 422,
   effort_not_allowed: 422,
+  // 明确要 Fast 却被用户禁用 / 执行端或所选模型没有 Fast（decideFast）：与模型、强度的拒绝同类，请求内容的问题
+  fast_disabled: 422,
+  fast_unsupported: 422,
   profile_not_found: 422,
   profile_unusable: 422,
   depth_exceeded: 422,
-  // 引用的会话还在运行：它现在还没有最终产出可以交接，等它结束（wait）再派；409 表示“状态不对，稍后可重试”
+  // 当前服务不会再抛出：引用还在进行的会话现在是允许的，交出去的是已记录的部分并在注入文本与回执里写明。错误码与状态保留，只为了认得更早版本的服务——
+  // 它们会以此拒绝引用进行中的会话，新桥据此向主 Agent 解释（等它结束再派，或请用户重启服务，见 mcp/explain-error.ts）；409 表示“状态不对，稍后可重试”
   context_session_active: 409,
   // 引用的个数或展开后的提示超出额度：请求本身的内容问题，改小再试
   context_too_large: 422,

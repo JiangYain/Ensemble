@@ -42,14 +42,14 @@ describe.each(DESKTOP)("载入后追加 30 个：$name", ({ area }) => {
       });
     });
 
-    it(`先载入 ${load} 个：不再是“列数固定、一路往下”——追加到 ${load + 30} 个时列数比载入时多（以前不变），行数不超过列数加 2（以前行数是列数的 2 倍以上）`, () => {
+    it(`先载入 ${load} 个再追加 30 个：新增会话开辟新列，行数不超过整体列数加 2`, () => {
       const all = roots(KEY, load + 30);
       const steps = arrive(all, options, undefined, load);
       const loaded = steps[0]!;
       const last = steps.at(-1)!;
       expect(colsOf(last), `列数：载入时 ${colsOf(loaded)}`).toBeGreaterThan(colsOf(loaded));
-      // 旧：载入 7 个再来 30 个是 3 列 × 13 行（行数是列数的 4 倍多）；现在的形状接近方形。
-      expect(rowsOf(last), "行数不超过列数加 2").toBeLessThanOrEqual(colsOf(last) + 2);
+      const columnsIncludingOrigin = new Set(last.nodes.map((n) => n.x)).size;
+      expect(rowsOf(last)).toBeLessThanOrEqual(columnsIncludingOrigin + 2);
     });
   }
 });

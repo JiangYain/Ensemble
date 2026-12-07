@@ -59,13 +59,21 @@
 .status-notices[data-place="inline"] {
   margin-bottom: 8px;
 }
+/*
+ * 浮动态（无侧栏的聚焦页、窄屏概览）：距窗口左、底、右各至少 16px（与比例尺、对齐条的边距同值）。
+ * 同一高度上与比例尺、对齐条水平方向相距不到 16px 时（280px 宽的左下角），WorkspaceRail.tsx 的 StatusNotices 按它们的真实矩形算出抬高量，
+ * --status-lift 由 translate 读取。聚焦页为状态条留出 56px（editorial.css）。
+ */
 .status-notices[data-place="floating"] {
   position: absolute;
   z-index: 30;
-  bottom: max(12px, env(safe-area-inset-bottom));
-  left: 14px;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  left: 16px;
+  max-width: calc(100vw - 32px);
+  translate: 0 calc(var(--status-lift, 0px) * -1);
   pointer-events: auto;
 }
+.status-notices[data-place="floating"] .status-note { max-width: 100%; }
 .status-note {
   display: inline-flex;
   align-items: center;
@@ -94,8 +102,14 @@
 .harness-glyph { display: flex; flex: none; align-items: center; color: var(--text); }
 .harness-glyph > * { display: block; flex: none; pointer-events: none; }
 
+@container scene (max-width: 816px) {
+  /* 画布宽度不足以让居中对齐条与右下角比例尺并排留白时，对齐条整体抬高一格（32px 比例尺 + 8px 间距），保持比例尺按钮始终可点。 */
+  .arrange-wrap:has(.arrange) { bottom: calc(max(16px, env(safe-area-inset-bottom)) + 40px); }
+}
+
 @media (max-width: 560px) {
   .arrange-wrap { bottom: max(12px, env(safe-area-inset-bottom)); }
+  .arrange-wrap:has(.arrange) { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 40px); }
   .arrange { padding: 0 3px; }
   /* 数量文字隐藏后，它后面的分隔线也一并隐藏，免得条的最左边多出一根孤零零的竖线。 */
   .arrange-count, .arrange-lead { display: none; }

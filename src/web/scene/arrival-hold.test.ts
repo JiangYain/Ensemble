@@ -182,7 +182,9 @@ describe("子会话追加在已有的家族里", () => {
   for (const parentId of ["r1", "r57"]) {
     it(`参照旁边被别家占满：落在离它该去的地方最近的合格空位——不压卡、不挪卡，也没有更近的合格空位 · 上级 ${parentId}`, () => {
       const before = roots("cursor:a", 60);
-      const { base, held } = grow(before, [...before, session("c1", "cursor:a", 99, { parentSessionId: parentId })]);
+      const eightColumns = { ...DESK, area: { w: 1244, h: 532 } };
+      const { base, held } = grow(before, [...before, session("c1", "cursor:a", 99, { parentSessionId: parentId })], eightColumns);
+      expect(new Set(base.nodes.filter((n) => n.kind === "agent").map((n) => n.x)).size).toBe(8);
       expect(held.mode).toBe("hold");
       expect(moved(base, held.layout)).toEqual([]);
       expect(overlapsOf(held.layout)).toEqual([]);
@@ -270,7 +272,7 @@ describe("汇聚：新的汇聚会话落在同一来源块里每个上级的右�
 });
 
 describe("新来源：整块放到所有已有的卡下面，左缘对齐，相对位置照规划", () => {
-  const before = roots("cursor:a", 6);
+  const before = roots("cursor:a", 13);
   const after = [...before, ...roots("cursor:b", 2, 20, "b")];
 
   for (const [name, next] of [["宽屏", DESK], ["竖屏", NARROW]] as const) {

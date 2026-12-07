@@ -10,7 +10,7 @@ import { base, capacity, reply, stored, tick, type Held } from "./ConcurrencyRow
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 // 并发上限这一行的测试之二：提交——Enter、失焦、步进钮与方向键都即时生效；不合法的草稿与 Esc；步进钮与方向键的细节。
-// 外观、此刻改不了、可访问性、衔接与样式在 ConcurrencyRow.test.tsx，限制 / 不限制、恢复默认、失败与竞态在 ConcurrencyRow.modes.test.tsx；共用的样本在 ConcurrencyRow.fixtures.ts。
+// 外观、此刻改不了、可访问性、衔接与样式在 ConcurrencyRow.test.tsx，限制 / 不限制、失败与竞态在 ConcurrencyRow.modes.test.tsx；共用的样本在 ConcurrencyRow.fixtures.ts。
 
 describe("设置 · 通用：并发上限（ConcurrencyRow）", () => {
   let host: HTMLDivElement;
@@ -80,9 +80,6 @@ describe("设置 · 通用：并发上限（ConcurrencyRow）", () => {
   const input = (): HTMLInputElement | null => document.body.querySelector<HTMLInputElement>('input[role="spinbutton"]');
   const steps = (): HTMLButtonElement[] => [...document.body.querySelectorAll<HTMLButtonElement>(".concurrency-step")];
   const problem = (): string | undefined => document.body.querySelector('[role="alert"]')?.textContent ?? undefined;
-  /** 数字框下面的小字，一段一行（占用与等待、占用超限、来源），不含草稿不合法的那句。 */
-  const lines = (): string[] => [...document.body.querySelectorAll("div.concurrency-meta > p")].map((line) => line.textContent ?? "");
-  const sourceLine = (): string | undefined => lines().pop();
 
   const click = (element: Element | null | undefined): void => void act(() => (element as HTMLElement).click());
 
@@ -116,10 +113,9 @@ describe("设置 · 通用：并发上限（ConcurrencyRow）", () => {
       const event = press(input()!, "Enter");
       expect(event.defaultPrevented).toBe(true);
       expect(sent()).toEqual([8]);
-      // 在途：数字、来源与“恢复默认”都已按用户要的值显示。
+      // 保存期间先显示提交的数值。
       expect(input()?.value).toBe("8");
       expect(input()?.getAttribute("aria-valuenow")).toBe("8");
-      expect(sourceLine()).toBe("已在这里指定 恢复默认（20）");
 
       await answer(0, reply(8, stored(8)));
       expect(input()?.value).toBe("8");

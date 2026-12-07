@@ -93,6 +93,10 @@
   overscroll-behavior: contain;
 }
 
+.mlist[data-marked] {
+  --model-icon-margin: calc(var(--gutter, 16px) - 7px);
+}
+
 .mitem {
   display: flex;
   flex-direction: column;
@@ -179,7 +183,7 @@
 /* 品牌标 14，放进 16 的格子里（左右各 1）；格子的左缘离勾选格 --gutter，名字因此落在 --pad + 40 + --gutter，与上面卡片头的名称同一条轴。 */
 .mrow .model-mark,
 .mrow .model-glyph {
-  margin: 2px 1px 0 calc(var(--gutter, 16px) - 7px);
+  margin: 2px 1px 0 var(--model-icon-margin);
   opacity: 0.42;
   transition: opacity var(--dur-fast) var(--ease-out);
 }
@@ -241,18 +245,13 @@
   transform: rotate(180deg);
 }
 
-/* 次级区：紧凑的多选，放不下自动折行；左缘与名字对齐：没有品牌标时是 --pad + 24（勾选格 16 + 间距 8），
-   有品牌标时是 --pad + 40 + --gutter（与名字同一条轴）。 */
+/* 档位从勾选格（16）和间距（8）之后开始。有模型图标时沿用图标的左外距，首个方块与图标左缘对齐。 */
 .mefforts {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  padding: 0 var(--pad, 16px) 8px calc(var(--pad, 16px) + 24px);
-}
-
-.mlist[data-marked] .mefforts {
-  padding-left: calc(var(--pad, 16px) + 40px + var(--gutter, 16px));
+  padding: 0 var(--pad, 16px) 8px calc(var(--pad, 16px) + 24px + var(--model-icon-margin, 0px));
 }
 
 .echip {
@@ -277,36 +276,33 @@
   pointer-events: none;
 }
 
-/* 与左边的复选框同一套语言：白底细边是没选，深色实心是选中。 */
+/* 浅灰实色块是没选，深色实心是选中：一排小块不再各画一圈框。 */
 .echip-text {
   display: inline-flex;
   align-items: center;
   height: 24px;
   padding: 0 8px 1px;
-  background: #fff;
-  box-shadow: inset 0 0 0 1px #c2c2c2;
+  background: var(--soft-hover);
   color: var(--text-3);
   font-size: 11px;
   line-height: 1;
-  transition: background-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 
 .echip:hover .echip-text {
-  box-shadow: inset 0 0 0 1px #8c8c8c;
+  background: var(--soft-press);
   color: var(--text);
 }
 
 /* 深底上的白字比同字号的深字略轻（400 → 360）。 */
 .echip[data-on] .echip-text {
   background: var(--fill);
-  box-shadow: inset 0 0 0 1px var(--fill);
   color: #fff;
   font-weight: 360;
 }
 
 .echip[data-on]:hover .echip-text {
   background: var(--fill-hover);
-  box-shadow: inset 0 0 0 1px var(--fill-hover);
 }
 
 /* 聚焦：与勾选格同一种写法——一圈 2px 的朱砂线，离方块 2px，直角、没有外晕；选中与没选中一样。 */
@@ -403,4 +399,44 @@
 /* 说明句末尾的“恢复执行端的默认”：与前面的句子隔开一点。 */
 .mcfg-note .link-btn {
   margin-left: 12px;
+}
+
+/* ───────────────────────── Fast 的默认策略 ───────────────────────── */
+
+/* Fast 分区（components/settings/FastPolicy.tsx）：分段控件在上、一两句说明在下，左缘与分区标题同在 --pad + 24 的轴上（与访问权限一致）。
+   控件沿用设置窗口的分段控件（.settings .setting-control，overlays.css）：直角、浅灰的槽、选中的一格是滑过去的实色块；这里只改它的宽度。
+   三格等宽，最宽 320（与设置行的控件列 .setting-aside 同宽）：宽窗口里是同一个宽度，窄窗口里随可用宽度收窄，放不下的文字才省略，不会把窗口撑出横向滚动条。
+   选择器多写一个类：压过 .settings .setting-control button 的 84 最小宽与 16 内边距（那一条在 overlays.css，排在本文件之后）。 */
+.fast-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px var(--pad, 16px) 12px calc(var(--pad, 16px) + 24px);
+}
+
+.settings .setting-control.fast-control {
+  display: flex;
+  width: 100%;
+  max-width: 320px;
+}
+
+.settings .setting-control.fast-control button {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0 8px 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fast-notes {
+  display: flex;
+  flex-direction: column;
+}
+
+.fast-note {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
 }

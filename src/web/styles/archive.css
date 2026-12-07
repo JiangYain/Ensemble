@@ -1,6 +1,6 @@
 /*
- * 归档与导出（历史会话的归档、按需加载与导出复盘）的样式：提示里的“撤销”、聚焦页的已归档说明、侧栏的“已归档”入口、
- * 页头“归档已完成会话”的禁用态、“已归档”视图，以及设置里“历史”分区的留存策略。
+ * 归档与导出（历史会话的归档、按需加载与导出复盘）的样式：提示里的“撤销”、聚焦页的已归档说明、
+ * 页头“归档已完成会话”的禁用态，以及设置里“历史”分区——已归档会话的列表与留存策略。
  * 引入顺序紧跟 profiles.css、在 editorial.css 之前：editorial.css 仍是最后一层，这里只补新东西，不覆盖别处的规则。
  *
  * 版式只有直角、发丝线与实心块，以 4px 网格为准；没有圆角（含圆头线帽、圆形标记）、阴影与新的颜色：
@@ -39,18 +39,6 @@
   color: var(--text-2);
 }
 
-/* ───────────────────────── 侧栏：“已归档”入口 ───────────────────────── */
-
-/*
- * 列表（.rail-scroll）与底栏（.rail-foot）之间的一行，上沿一条发丝线与上面的会话分开。行本身沿用 .rail-item--view，
- * 所以悬停、选中、焦点都与“进行中 / 全部空间”两行同一种写法；这里只管它的位置与上下留白（4 + 4）。
- */
-.rail-archived {
-  flex: none;
-  padding: 4px 0;
-  border-top: 1px solid var(--line);
-}
-
 /* ───────────────────────── 页头：“归档已完成会话” ───────────────────────── */
 
 /*
@@ -66,147 +54,363 @@
   color: var(--text-4);
 }
 
-/* ───────────────────────── “已归档”视图（ArchivedView） ───────────────────────── */
+/* ───────────────────────── 设置 · 历史：已归档的会话 ───────────────────────── */
 
 /*
- * 整个视图沿用列表视图的骨架（.list-stage 是铺满舞台、容器查询的容器；.ws-head[data-mode="flow"] 是单行标头；.list-scroll 是滚动区），
- * 行也沿用 .slist-row 的版式。区别只有行尾：两个 30 见方的图标按钮（取消归档、导出）取代会话菜单的一个按钮，
- * 所以最后一列从 28 改成 auto；其余列宽与间距不动，已归档的行与未归档的列表行在同一条轴线上。
+ * “历史”分区的主内容是已归档会话的列表（ArchivedList），在设置窗口自己的滚动区里滚动，不另起滚动容器。
+ * 版式沿用“执行端”卡片列表的写法：不套框、不画色条；行向两侧各探出 --pad（16），悬停的极浅灰底比文字宽出一圈，文字仍落在正文 40 的轴上；
+ * 行与行之间只有一条最浅的发丝线，且只画在文字的两条边线之间（左右各缩进 --pad），悬停时线仍在。
+ * 一行三行字、一列动作，宽度 616：
+ *   第一行 头像（20）｜标题 13.5 / 560、“含 n 个下级”、“自动归档”标记 ｜ 动作（取消归档、导出，各 28 见方，落在第一行的高度上）
+ *   第二行 副标题 12.5，一行省略
+ *   第三行 执行端 · 模型 · 档位 · 结果与耗时，归档时间靠右；11.5，比副标题再退一档
+ * 行高 80（上下各 12，字行 20 + 20 + 16 + 间隙 0）。已归档的会话是结束了的：没有朱砂色条、没有工作中的氤氲，状态只靠文字，不靠颜色。
+ * 任务树的下级每深一级缩进 20（与头像格同宽，--depth 由行写入），行首一小段发丝线指向它的头像，与列表视图的子会话同一种“挂”在上级下面的写法。
  */
-.slist-row.arow {
-  grid-template-columns: 24px minmax(0, 1fr) minmax(0, 240px) auto auto;
+.alist {
+  margin: 0 calc(-1 * var(--pad, 16px));
 }
 
-.arow-actions {
+.alist-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.arow {
+  position: relative;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 12px;
+  padding: 12px var(--pad, 16px) 12px calc(var(--pad, 16px) + var(--depth, 0) * 20px);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.arow + .arow::before {
+  position: absolute;
+  top: 0;
+  right: var(--pad, 16px);
+  left: var(--pad, 16px);
+  height: 1px;
+  background: var(--line);
+  content: "";
+  pointer-events: none;
+}
+
+.arow:hover,
+.arow:has(:focus-visible) {
+  background: var(--soft);
+}
+
+/* 指向头像的一小段线：落在第一行的中线上（行上沿 12 + 字行的一半 10），止于头像左边 4。 */
+.arow-branch {
+  position: absolute;
+  top: 22px;
+  left: calc(var(--pad, 16px) + var(--depth, 0) * 20px - 12px);
+  width: 8px;
+  height: 1px;
+  background: var(--line-strong);
+}
+
+/*
+ * 三行字是 .arow 这张网格里的格子（.arow-main 自己不占盒子）：标题行与副标题只占中间一列，动作占右列的第一行；
+ * 第三行（执行端 · 模型 · 结果，归档时间靠右）横跨中间与右两列，所以归档时间的右缘、动作图标与标题行右边的开合钮落在同一条右轴上。
+ */
+.arow-main {
+  display: contents;
+}
+
+.arow-avatar {
+  grid-area: 1 / 1;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  height: 20px;
 }
 
-/* 列表上方的一句话：与行里的文字同一条左轴（.slist 的 24 + 行的 12），字色退到最浅一档。 */
-.alist-note {
-  max-width: 1160px;
-  margin: 0 auto;
-  padding: 12px 36px 0;
+.arow-top {
+  grid-area: 1 / 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 20px;
+}
+
+.arow-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 560;
+  line-height: 20px;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.arow-kids {
+  flex: none;
   color: var(--text-4);
   font-size: 11.5px;
   line-height: 20px;
 }
 
-/* 后面还有“显示更多”时，列表底部少留一些：按钮紧跟在最后一行之后。 */
-.alist .slist:has(+ .alist-more) {
-  padding-bottom: 8px;
+/*
+ * “自动归档”小标：设置里的 .chip 在底边留了 1px，汉字与西文的字墨都落在底色里偏上 1–1.5px，
+ * 与同一行标题的字墨错开；这里把那 1px 挪到上边，让小标里的字与标题的字墨中线几乎重合。
+ */
+.settings .arow .chip {
+  padding: 1px 8px 0;
 }
 
-.alist-more {
+.arow-sub {
+  grid-area: 2 / 2;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 12.5px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.arow-meta {
+  grid-area: 3 / 2 / auto / span 2;
   display: flex;
-  justify-content: center;
-  padding: 8px 24px 36px;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 12px;
+  min-width: 0;
+  color: var(--text-3);
+  font-size: 11.5px;
+  line-height: 16px;
 }
 
-/* 读取中 / 读取失败 / 为空：居中的一两句话，没有插画（沿用 .slist-empty 的版式）。 */
-.arow-loading {
+.arow-spec {
   display: flex;
   align-items: center;
-  justify-content: center;
   gap: 8px;
+  min-width: 0;
 }
 
-.slist-empty p {
+.arow-harness {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.arow-model {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 推理档位：沿用 .a-effort 的浅底小方块，与列表视图的行同一个写法（16 高、字形在内部居中）。 */
+.arow .a-effort {
+  display: grid;
+  place-items: center;
+  height: 16px;
+  padding-block: 0 2px;
+}
+
+.arow-state {
+  flex: none;
+}
+
+/* 归档时间：行里最轻的一档，靠右；空间不够换行时仍靠右。 */
+.arow-time {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-4);
+}
+
+/*
+ * 动作：两个 28 见方的图标按钮，上沿与第一行的字行（20）对齐、各上下探出 4；图标 15，视觉右缘落在正文的右轴上（按钮向右探出 8 = 28 的格子里图标两侧的留白）。
+ * 平时退到最浅一档的灰，悬停行或聚焦到按钮时恢复（按钮自己的悬停底色取全站的 .icon-btn）。
+ */
+.arow-actions {
+  grid-area: 1 / 3;
+  display: flex;
+  align-items: center;
+  margin: -4px -8px -4px 0;
+}
+
+.arow .icon-btn {
+  width: 28px;
+  height: 28px;
+  color: var(--text-4);
+}
+
+.arow:hover .icon-btn,
+.arow .icon-btn:focus-visible,
+.arow .icon-btn[data-open] {
+  color: var(--text-2);
+}
+
+.arow .icon-btn:hover:not(:disabled) {
+  color: var(--text);
+}
+
+/* 后面还有“显示更多”：按钮靠左，落在文字的左轴上（列表向两侧各探出 --pad，这里补回来）。 */
+.alist-more {
+  padding: 16px var(--pad, 16px) 0;
+}
+
+/* 读取中 / 读取失败 / 为空：贴着文字左轴的一两句话，没有插画，字号与分区里的说明同一档。 */
+.alist-state {
+  margin: 0;
+  padding: 16px 0;
+  color: var(--text-3);
+  font-size: 12.5px;
+  line-height: 20px;
+}
+
+.alist-state p {
   margin: 0;
 }
 
-.slist-empty p + p {
+.alist-state p + p {
   margin-top: 4px;
 }
 
-.slist-empty .btn {
+.alist-state .btn {
   margin-top: 16px;
 }
 
+.alist-wait {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 16px 画布的透明边各 1px：墨迹左缘压在正文左轴上，转圈的墨迹中线与首行字墨的中线同一高（做法同 .boot .spinner）。 */
+.alist-wait .spinner {
+  position: relative;
+  top: -1px;
+  margin-inline: -1px;
+}
+
+@media (min-resolution: 2dppx) {
+  .alist-wait .spinner {
+    translate: 0 0.5px;
+  }
+}
+
 /* 读取失败时服务给的原话：比上面那句再退一档，长了就折行，不撑破版面。 */
-.arow-error {
+.alist-error {
   color: var(--text-4);
-  font-size: 12px;
   overflow-wrap: anywhere;
 }
 
-@container (max-width: 820px) {
-  .slist-row.arow {
-    grid-template-columns: 20px minmax(0, 1fr) auto auto;
-  }
-
-  .alist-note {
-    padding: 12px 22px 0;
-  }
-
-  .alist-more {
-    padding: 8px 14px 24px;
-  }
-}
+/* ───────────────────────── 设置 · 历史：标题行与留存策略 ───────────────────────── */
 
 /*
- * 手机宽度（≈ 320）：状态与归档时间挪到标题下面一行，行尾只留两个按钮，标题才有地方露出来。
- * 头像与按钮各跨两行；中间一列是上下两行（标题与副标题 / 状态与时间）。
- */
-@container (max-width: 480px) {
-  .slist-row.arow {
-    grid-template-columns: 20px minmax(0, 1fr) auto;
-    row-gap: 4px;
-  }
-
-  .arow .slist-avatar {
-    grid-row: 1 / span 2;
-    align-self: start;
-    padding-top: 2px;
-  }
-
-  .arow .slist-main {
-    grid-column: 2;
-    grid-row: 1;
-  }
-
-  .arow .slist-meta {
-    flex-direction: row;
-    grid-column: 2;
-    grid-row: 2;
-    align-items: baseline;
-    gap: 8px;
-    min-width: 0;
-  }
-
-  .arow .arow-actions {
-    grid-column: 3;
-    grid-row: 1 / span 2;
-  }
-}
-
-/* ───────────────────────── 设置 · 历史 ───────────────────────── */
-
-/*
- * “历史”分区沿用设置窗口的表格版式（.setting-list / .setting-row，见 overlays.css）；这里只补它自己的几件事：
- * 小标题、留存策略的两项（开关 + 一句话 + 整数框）、上次清扫与错误提示。
- * 开关是 16 见方的方框，勾上是实心墨色块（与“允许的模型”的勾选同一种“开”：框与各个状态共用 settings-checkbox.css）；数字框是 96 × 32 的整体，
- * 外框是内缩 1px 的线；不合法时外框加粗到 2px 的墨色，下面一行墨色的字写原因——靠粗细与文字表达，不靠色相。
+ * 标题行：左边“已归档”与个数，右边是“留存策略”的开合钮（收起时写着此刻生效的是什么）。开合钮是 32 高的文字按钮，没有框，悬停一层极浅的灰；
+ * 箭头在最右，视觉右缘落在正文的右轴上（按钮向右探出 8）。展开的留存策略摊在标题行与列表之间，下沿一条发丝线与列表分开。
+ * 留存策略的两项（开关 + 一句话 + 整数框）沿用设置窗口的表格版式（.setting-list / .setting-row，见 overlays.css）：
+ * 开关是 16 见方的方框，勾上是实心墨色块（与“允许的模型”的勾选同一种“开”：框与各个状态共用 settings-checkbox.css）；数字框是 96 × 32 的浅灰实色块，
+ * 不画框；不合法时出现一圈 2px 的墨色内框，下面一行墨色的字写原因——靠粗细与文字表达，不靠色相。
  */
 .history {
   display: flex;
   flex-direction: column;
 }
 
-.history-subhead {
-  margin: 32px 0 8px;
+.history-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 32px;
+}
+
+/* 标题与个数按基线对齐成一组，这一组再与右边的开合钮按行的中线对齐。 */
+.history-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+
+.history-title {
+  margin: 0;
   font-size: 13.5px;
   font-weight: 560;
   line-height: 20px;
 }
 
-.history-intro {
-  margin: 0 0 16px;
+.history-count {
+  color: var(--text-3);
+  font-size: 12.5px;
+  line-height: 20px;
 }
 
-.history .setting-row .btn {
+.history-policy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 32px;
+  margin: 0 -8px 0 auto;
+  padding: 0 5px 0 12px;
+  color: var(--text-3);
+  font-size: 12.5px;
+  line-height: 20px;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.history-policy:hover {
+  background: var(--soft);
+  color: var(--text);
+}
+
+.history-policy:active {
+  background: var(--soft-hover);
+}
+
+/* 聚焦环画在按钮里面：它向右探出了正文的边，画在外面会被窗口边缘裁掉。 */
+.history-policy:focus-visible {
+  outline-offset: -2px;
+}
+
+.history-policy-name {
   flex: none;
+  color: var(--text-2);
+  font-weight: 560;
+}
+
+.history-policy-state {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-policy-chevron {
+  flex: none;
+  transition: transform var(--dur) var(--ease-out);
+}
+
+.history-policy[data-open] .history-policy-chevron {
+  transform: rotate(180deg);
+}
+
+.history-panel {
+  margin: 8px 0 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.history-intro {
+  margin: 0;
+}
+
+/* 列表上方的一句话：紧跟在标题行下面，退到第三档的灰（.setting-note 的字号与行高）。 */
+.history-note {
+  margin: 0 0 8px;
 }
 
 .history-loading {
@@ -300,10 +504,10 @@
   width: 96px;
   height: 32px;
   padding: 0 8px 2px;
-  background: var(--bg);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
+  background: var(--soft-hover);
   color: var(--text);
   font-family: var(--mono);
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   text-align: center;
@@ -315,7 +519,7 @@
 }
 
 .retention-field:disabled {
-  background: var(--bg-deep);
+  background: var(--soft);
   color: var(--text-4);
 }
 

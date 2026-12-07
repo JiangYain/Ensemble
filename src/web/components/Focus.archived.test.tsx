@@ -104,14 +104,56 @@ describe("Focus：已归档的会话", () => {
     expect(unarchiveButton()!.hasAttribute("aria-busy")).toBe(false);
   });
 
-  it("返回按钮与 Esc 回到“已归档”视图，不是某个画布", () => {
+  it("返回按钮与 Esc 回到概览，并重新打开设置的“历史”（已归档的列表在那里），不是某个画布", () => {
     open(sessionOf("ses_arch", { phase: "done", archivedAt: ARCHIVED_AT, archivedBy: "user" }), "archived");
+    location.hash = "#/s/ses_arch";
     act(() => back()!.click());
-    expect(location.hash).toBe("#/archived");
+    expect(location.hash).toBe("#/");
+    expect(store.get().settings).toEqual({ open: true, section: "history" });
 
-    location.hash = "";
+    // Esc 同样回去；设置窗口开着时 Esc 先属于窗口，不在这里再走一次。
+    act(() => store.set({ settings: { open: false, section: "history" } }));
+    location.hash = "#/s/ses_arch";
     act(() => void document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
-    expect(location.hash).toBe("#/archived");
+    expect(location.hash).toBe("#/");
+    expect(store.get().settings).toEqual({ open: true, section: "history" });
+  });
+
+  it("在已归档会话的页头“删除记录”并确认：退回概览并重新打开设置的“历史”，列表里已经没有它", async () => {
+    const calls = stubApi(() => ({ body: { removed: "ses_arch" } }));
+    open(sessionOf("ses_arch", { phase: "done", archivedAt: ARCHIVED_AT, archivedBy: "user" }), "archived");
+    location.hash = "#/s/ses_arch";
+
+    act(() => host.querySelector<HTMLButtonElement>('.focus-head button[aria-label="会话操作"]')!.click());
+    const remove = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent?.includes("删除记录"));
+    act(() => remove!.click());
+    const request = store.get().confirm;
+    expect(request?.title).toBeTruthy();
+
+    await act(async () => {
+      await request!.onConfirm();
+      await settle();
+    });
+    expect(calls).toEqual([{ method: "DELETE", path: "/api/sessions/ses_arch" }]);
+    expect(location.hash).toBe("#/");
+    expect(store.get().settings).toEqual({ open: true, section: "history" });
+    expect(store.get().archived["ses_arch"]).toBeUndefined();
+    expect(store.get().archivedCount).toBe(0);
+  });
+
+  it("对照：没有归档的会话删除后只回概览，不打开设置", async () => {
+    stubApi(() => ({ body: { removed: "ses_live" } }));
+    open(sessionOf("ses_live", { phase: "done" }), "sessions");
+    location.hash = "#/s/ses_live";
+
+    act(() => host.querySelector<HTMLButtonElement>('.focus-head button[aria-label="会话操作"]')!.click());
+    act(() => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent?.includes("删除记录"))!.click());
+    await act(async () => {
+      await store.get().confirm!.onConfirm();
+      await settle();
+    });
+    expect(location.hash).toBe("#/");
+    expect(store.get().settings.open).toBe(false);
   });
 
   it("对照：没有归档的会话没有标记、说明与“取消归档”按钮，返回按钮仍是“全部会话”", () => {

@@ -18,6 +18,7 @@ const DISPLAY_NAMES: Partial<Record<HarnessId, string>> = {
   claude: "Claude Code",
   opencode: "OpenCode",
   dsh: "DSH",
+  agy: "Antigravity CLI",
 };
 
 export type HarnessListener = (info: HarnessInfo) => void;

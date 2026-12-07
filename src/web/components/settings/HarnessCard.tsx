@@ -10,6 +10,7 @@ import { Section } from "../bits";
 import { HarnessMark } from "../HarnessMark";
 import { Icon } from "../Icons";
 import { Chip, CopyButton } from "../ui";
+import { FastPolicy, fastApplies } from "./FastPolicy";
 import { statusTone, setupText } from "./harness-info";
 import { ModelAccess } from "./ModelAccess";
 
@@ -17,15 +18,16 @@ const ACCESS_LEVELS: AccessLevel[] = ["read_only", "full"];
 
 /**
  * 一个执行端：头部是整条可点的开合钮（执行端的标、名字、版本、账号、状态，以及已开放了几个模型），展开后是设置提示与
- * 模型、访问权限两个分区。几个执行端、每个几十个模型时，一列全部铺开会很长；收起的头部已经带着一眼要看的信息，只有展开的才渲染模型列表。
+ * 模型、访问权限两个分区（有 Fast 可设的执行端，两者之间多一个 Fast 分区，见 FastPolicy）。几个执行端、每个几十个模型时，
+ * 一列全部铺开会很长；收起的头部已经带着一眼要看的信息，只有展开的才渲染模型列表。
  * 没有任何可展开内容的（例如还在检测）头部不是按钮，也没有箭头。
  */
-export function HarnessCard({ info, now, open, onToggle }: { info: HarnessInfo; now: number; open: boolean; onToggle: () => void }): ReactNode {
+export function HarnessCard({ info, now, open, onToggle, grip }: { info: HarnessInfo; now: number; open: boolean; onToggle: () => void; grip?: ReactNode }): ReactNode {
   const t = useT();
   const pending = useStore(store, (s) => s.pendingModelSettings[info.id]);
   const region = useId();
   const text = setupText(info, t);
-  const hasBody = info.status === "ready" || info.models.length > 0 || Boolean(info.modelSettingsIssue);
+  const hasBody = info.status === "ready" || info.models.length > 0 || Boolean(info.modelSettingsIssue) || fastApplies(info);
   const expandable = Boolean(text) || hasBody;
   const expanded = expandable && open;
 
@@ -59,16 +61,19 @@ export function HarnessCard({ info, now, open, onToggle }: { info: HarnessInfo; 
   );
 
   return (
-    <article className="hcard" data-status={info.status} data-open={expanded ? "" : undefined}>
-      <h4 className="hcard-head">
-        {expandable ? (
-          <button type="button" className="hcard-toggle" aria-expanded={expanded} aria-controls={expanded ? region : undefined} onClick={onToggle}>
-            {head}
-          </button>
-        ) : (
-          <span className="hcard-toggle">{head}</span>
-        )}
-      </h4>
+    <article className="hcard" data-harness-id={info.id} data-status={info.status} data-open={expanded ? "" : undefined}>
+      <div className="hcard-header-row">
+        <h4 className="hcard-head">
+          {expandable ? (
+            <button type="button" className="hcard-toggle" aria-expanded={expanded} aria-controls={expanded ? region : undefined} onClick={onToggle}>
+              {head}
+            </button>
+          ) : (
+            <span className="hcard-toggle">{head}</span>
+          )}
+        </h4>
+        {grip}
+      </div>
 
       {expanded ? (
         <div className="hcard-panel" id={region}>
@@ -90,6 +95,7 @@ export function HarnessCard({ info, now, open, onToggle }: { info: HarnessInfo; 
           {hasBody ? (
             <div className="hcard-body">
               <ModelAccess info={info} />
+              <FastPolicy info={info} />
 
               <Section title={t("harness.access")} defaultOpen={false}>
                 <ul className="access-list">

@@ -8,20 +8,12 @@ import {
   saveConcurrency,
   startingLimit,
   stepped,
-  valueOfMax,
 } from "../../lib/concurrency-settings";
 import { useStore } from "../../lib/store";
 import { useT } from "../../lib/useT";
 import { Icon } from "../Icons";
+import { SegmentedMark } from "../SegmentedMark";
 import { moveFocus } from "./keys";
-
-/** 这一项设置的来源怎么说：字典键写成字面量（词典检查靠它认出“有人在用”），不在运行时拼。 */
-const SOURCE_KEY = {
-  settings: "settings.concurrencySource.settings",
-  env: "settings.concurrencySource.env",
-  default: "settings.concurrencySource.default",
-  startup: "settings.concurrencySource.startup",
-} as const;
 
 const ISSUE_KEY = {
   invalid_value: "settings.concurrencyIssueInvalid",
@@ -36,7 +28,6 @@ const ISSUE_KEY = {
  * - “限制 / 不限制”是单选；限制时右边有一个数字框和两个方形步进钮。数字框的内容是草稿：Enter、失焦、步进提交，Esc 还原；
  *   草稿不合法（空、小数、0、超出范围）时只在下面写一句话，不发请求，也不改任何已生效的值。步进钮与上下方向键每按一次就提交。
  * - 请求在途期间界面先显示用户要的值；失败（服务拒绝、网络断开）时提示并还原到服务端当前的样子，见 lib/concurrency-settings。
- * - “占用 X · 等待 Y”来自服务端的真实名额账目，经 SSE 实时更新；连接不是“已连接”时不显示（那是过期的数）。
  * - 调低上限不会中断任何运行中的会话，占用数可以暂时高于上限，下面会如实说明。
  * 服务没有给出这项设置（老服务、第一份快照还没到）时整行不出现：不拿“没给”当成“不限制”，也不提供一个改不动的控件。
  */
@@ -71,12 +62,14 @@ export function ConcurrencyRow(): ReactNode {
   if (!view) return null;
 
   const current = typeof view.value === "number" ? view.value : undefined;
-  const amount = (value: typeof view.value): string => (value === "unlimited" ? t("settings.concurrencyUnlimited") : String(value));
   const draftValue = draft === undefined ? undefined : parseDraft(draft);
   const draftInvalid = draft !== undefined && draftValue === undefined;
-  const restorable = !view.locked && (view.stored !== undefined || view.issue === "invalid_value");
   // 调低之后的暂时状态：占用数高于上限（只在上限是个数字、且数是实时的时候才有这个说法）。
   const over = live && capacity.max > 0 && capacity.occupied > capacity.max;
+  const settingNotice = view.issue
+    ? t(ISSUE_KEY[view.issue], { value: capacity.max === 0 ? t("settings.concurrencyUnlimited") : capacity.max })
+    : view.source === "startup" ? t("settings.concurrencySource.startup") : undefined;
+  const showNotice = over || settingNotice !== undefined;
 
   const commitDraft = (): void => {
     if (draft === undefined || draftValue === undefined) return;
@@ -104,13 +97,14 @@ export function ConcurrencyRow(): ReactNode {
             className="segmented setting-control"
             role="radiogroup"
             aria-labelledby={label}
-            aria-describedby={`${note} ${meta}`}
+            aria-describedby={showNotice ? `${note} ${meta}` : note}
             aria-disabled={view.locked || undefined}
             onKeyDown={(event) => {
               const next = moveFocus(event, [...(group.current?.querySelectorAll<HTMLElement>('[role="radio"]') ?? [])], { axis: "both", wrap: true });
               next?.click();
             }}
           >
+            <SegmentedMark />
             <button
               type="button"
               role="radio"
@@ -202,23 +196,12 @@ export function ConcurrencyRow(): ReactNode {
             {t("settings.concurrencyDraftInvalid", { min: CONCURRENCY_MIN, max: CONCURRENCY_MAX, current })}
           </p>
         ) : null}
-        <div className="concurrency-meta" id={meta}>
-          {live ? <p className="num">{t("settings.concurrencyInUse", { occupied: capacity.occupied, waiting: capacity.waiting })}</p> : null}
-          {over ? <p>{t("settings.concurrencyOver")}</p> : null}
-          <p>
-            {view.issue
-              ? t(ISSUE_KEY[view.issue], { value: amount(valueOfMax(capacity.max)) })
-              : t(SOURCE_KEY[view.source], { value: amount(view.inherited) })}
-            {restorable ? (
-              <>
-                {" "}
-                <button type="button" className="link-btn" onClick={() => saveConcurrency(null)}>
-                  {t("settings.concurrencyRestore", { value: amount(view.inherited) })}
-                </button>
-              </>
-            ) : null}
-          </p>
-        </div>
+        {showNotice ? (
+          <div className="concurrency-meta" id={meta}>
+            {over ? <p>{t("settings.concurrencyOver")}</p> : null}
+            {settingNotice ? <p>{settingNotice}</p> : null}
+          </div>
+        ) : null}
       </div>
     </div>
   );

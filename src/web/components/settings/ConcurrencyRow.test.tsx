@@ -13,7 +13,7 @@ import { SettingsWindow } from "./SettingsWindow";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 // 并发上限这一行的测试之一：外观（全部来自服务端给的数据）、此刻改不了、可访问性与语言、在“通用”分区与设置窗口里的衔接，以及 limits.css 的样式。
-// 提交、不合法的草稿与步进钮在 ConcurrencyRow.commit.test.tsx，限制 / 不限制、恢复默认、失败与竞态在 ConcurrencyRow.modes.test.tsx；共用的样本在 ConcurrencyRow.fixtures.ts。
+// 提交、不合法的草稿与步进钮在 ConcurrencyRow.commit.test.tsx，限制 / 不限制、失败与竞态在 ConcurrencyRow.modes.test.tsx；共用的样本在 ConcurrencyRow.fixtures.ts。
 
 describe("设置 · 通用：并发上限（ConcurrencyRow）", () => {
   let host: HTMLDivElement;
@@ -75,9 +75,8 @@ describe("设置 · 通用：并发上限（ConcurrencyRow）", () => {
   const input = (): HTMLInputElement | null => document.body.querySelector<HTMLInputElement>('input[role="spinbutton"]');
   const steps = (): HTMLButtonElement[] => [...document.body.querySelectorAll<HTMLButtonElement>(".concurrency-step")];
   const restore = (): HTMLButtonElement | null => document.body.querySelector<HTMLButtonElement>(".link-btn");
-  /** 数字框下面的小字，一段一行（占用与等待、占用超限、来源），不含草稿不合法的那句。 */
+  /** 只取超限或设置异常的说明，输入草稿的错误有单独的提示。 */
   const lines = (): string[] => [...document.body.querySelectorAll("div.concurrency-meta > p")].map((line) => line.textContent ?? "");
-  const sourceLine = (): string | undefined => lines().pop();
 
   const type = (text: string): void =>
     void act(() => {
@@ -102,79 +101,49 @@ describe("设置 · 通用：并发上限（ConcurrencyRow）", () => {
       expect(host.innerHTML).toBe("");
     });
 
-    it("有上限：单选停在“限制”，数字框是生效的数字，下面是实时的占用与等待、以及这个数字的来历", () => {
+    it("有上限时显示“限制”和生效的数字", () => {
       show(base, capacity(20, 3, 1));
       expect(label()).toBe("并发上限");
       expect(radios().map((radio) => radio.textContent)).toEqual(["限制", "不限制"]);
       expect(checked()).toEqual(["限制"]);
       expect(radios().map((radio) => radio.hasAttribute("data-active"))).toEqual([true, false]);
       expect(input()?.value).toBe("20");
-      expect(lines()).toEqual(["占用 3 · 等待 1", "未指定，沿用默认：20"]);
+      expect(lines()).toEqual([]);
       expect(restore()).toBeNull();
     });
 
-    it("不限制：没有数字框与步进钮；已经在这里指定过，所以有“恢复默认”", () => {
+    it("不限制时收起数字框与步进钮", () => {
       show(stored("unlimited"), capacity(0, 2, 0));
       expect(checked()).toEqual(["不限制"]);
       expect(radios().map((radio) => radio.hasAttribute("data-active"))).toEqual([false, true]);
       expect(input()).toBeNull();
       expect(steps()).toHaveLength(0);
-      expect(lines()).toEqual(["占用 2 · 等待 0", "已在这里指定 恢复默认（20）"]);
+      expect(lines()).toEqual([]);
+      expect(restore()).toBeNull();
     });
 
-    const sources: Array<[string, ConcurrencySetting, Capacity, string]> = [
-      ["已在这里指定", stored(8), capacity(8), "已在这里指定 恢复默认（20）"],
-      ["沿用环境变量", { source: "env", inherited: { max: 6, source: "env" } }, capacity(6), "未指定，沿用环境变量 ENSEMBLE_MAX_CONCURRENT_RUNS：6"],
-      ["沿用环境变量（它本身是不限制）", { source: "env", inherited: { max: 0, source: "env" } }, capacity(0), "未指定，沿用环境变量 ENSEMBLE_MAX_CONCURRENT_RUNS：不限制"],
-      ["沿用内置默认", base, capacity(20), "未指定，沿用默认：20"],
-      ["启动服务的程序固定了它", { source: "startup", inherited: base.inherited }, capacity(2), "由启动服务的程序固定，这里不能修改"],
-    ];
-
-    it.each(sources)("来源：%s", (_name, setting, cap, line) => {
-      show(setting, cap);
-      expect(sourceLine()).toBe(line);
-    });
-
-    it("“恢复默认（N）”里的 N 是清掉指定之后会落到的值：环境变量或内置默认，环境变量是不限制就写不限制", () => {
-      show(stored(8, { max: 6, source: "env" }), capacity(8));
-      expect(restore()?.textContent).toBe("恢复默认（6）");
-      act(() => store.set({ concurrency: stored(8, { max: 0, source: "env" }) }));
-      expect(restore()?.textContent).toBe("恢复默认（不限制）");
-    });
-
-    it("占用与等待只在连接是“已连接”时显示：断线时那是过期的数，不显示", () => {
-      show(base, capacity(20, 3, 1), { conn: "reconnecting" });
-      expect(lines()).toEqual(["未指定，沿用默认：20"]);
-      act(() => store.set({ conn: "live" }));
-      expect(lines()).toEqual(["占用 3 · 等待 1", "未指定，沿用默认：20"]);
-      act(() => store.set({ conn: "offline" }));
-      expect(lines()).toEqual(["未指定，沿用默认：20"]);
-    });
-
-    it("占用与等待跟着服务端的推送实时更新（推送写进 store 就重绘）", () => {
-      show(base, capacity(20, 3, 1));
-      act(() => store.set({ capacity: capacity(20, 5, 0) }));
-      expect(lines()[0]).toBe("占用 5 · 等待 0");
+    it("使用环境上限时直接显示生效值", () => {
+      show({ source: "env", inherited: { max: 6, source: "env" } }, capacity(6, 2, 1));
+      expect(input()?.value).toBe("6");
+      expect(lines()).toEqual([]);
     });
 
     it("调低之后占用暂时高于上限：如实说明；没超、不限制、断线时都不这么说", () => {
       show(stored(2), capacity(2, 5, 3));
       expect(lines()).toEqual([
-        "占用 5 · 等待 3",
         "占用已超过上限：正在运行的会话不受影响，名额随它们结束逐渐收回。",
-        "已在这里指定 恢复默认（20）",
       ]);
       act(() => store.set({ capacity: capacity(2, 2, 3) }));
-      expect(lines()).toEqual(["占用 2 · 等待 3", "已在这里指定 恢复默认（20）"]);
+      expect(lines()).toEqual([]);
       act(() => store.set({ capacity: capacity(0, 5, 0), concurrency: stored("unlimited") }));
-      expect(lines()).toEqual(["占用 5 · 等待 0", "已在这里指定 恢复默认（20）"]);
+      expect(lines()).toEqual([]);
       act(() => store.set({ capacity: capacity(2, 5, 3), concurrency: stored(2), conn: "reconnecting" }));
-      expect(lines()).toEqual(["已在这里指定 恢复默认（20）"]);
+      expect(lines()).toEqual([]);
     });
 
-    it("没有保存按钮：除了单选、步进钮与“恢复默认”，这一行里没有别的按钮", () => {
+    it("指定了上限时只提供模式与步进按钮", () => {
       show(stored(8), capacity(8));
-      expect(document.body.querySelector("button:not([role='radio']):not(.concurrency-step):not(.link-btn)")).toBeNull();
+      expect(document.body.querySelector("button:not([role='radio']):not(.concurrency-step)")).toBeNull();
     });
   });
 
@@ -198,7 +167,7 @@ describe("设置 · 通用：并发上限（ConcurrencyRow）", () => {
       expect(steps().every((step) => step.disabled)).toBe(true);
       expect(document.body.querySelector('[role="radiogroup"]')?.getAttribute("aria-disabled")).toBe("true");
       expect(restore()).toBeNull();
-      expect(sourceLine()).toBe(line);
+      expect(lines()).toEqual([line]);
       // 显示的仍是服务端真正生效的数字。
       expect(input()?.value).toBe(String(cap.max));
     });
@@ -212,14 +181,13 @@ describe("设置 · 通用：并发上限（ConcurrencyRow）", () => {
   // ───────────────────────── 可访问性与语言 ─────────────────────────
 
   describe("可访问性与语言", () => {
-    it("单选组有名字与说明（说明包括下面的占用与来源）；步进钮与数字框互相指认", () => {
+    it("单选组关联并发上限的名字与说明，步进钮关联数字框", () => {
       show(base, capacity(20, 3, 1));
       const group = document.body.querySelector('[role="radiogroup"]')!;
       expect(document.getElementById(group.getAttribute("aria-labelledby")!)?.textContent).toBe("并发上限");
       const described = group.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id));
-      expect(described).toHaveLength(2);
+      expect(described).toHaveLength(1);
       expect(described[0]?.textContent).toContain("同时运行的会话数上限");
-      expect(described[1]?.textContent).toContain("占用 3 · 等待 1");
 
       const field = input()!;
       expect(field.getAttribute("role")).toBe("spinbutton");
@@ -238,16 +206,16 @@ describe("设置 · 通用：并发上限（ConcurrencyRow）", () => {
       expect(document.body.querySelector('[role="alert"]')).not.toBeNull();
     });
 
-    it("界面语言切到英文：名字、单选、数字框、步进钮、来源与占用立即跟着变", () => {
+    it("界面语言切到英文时，名字、单选、数字框与步进钮同步切换", () => {
       show(base, capacity(20, 3, 1));
       act(() => store.set({ lang: "en" }));
       expect(label()).toBe("Concurrent runs");
       expect(radios().map((radio) => radio.textContent)).toEqual(["Limit", "No limit"]);
       expect(input()?.getAttribute("aria-label")).toBe("Maximum concurrent sessions");
       expect(steps().map((step) => step.getAttribute("aria-label"))).toEqual(["Decrease", "Increase"]);
-      expect(lines()).toEqual(["In use 3 · Waiting 1", "Not set here; using the default: 20"]);
+      expect(lines()).toEqual([]);
       act(() => store.set({ concurrency: stored("unlimited", { max: 0, source: "env" }), capacity: capacity(0) }));
-      expect(restore()?.textContent).toBe("Restore default (No limit)");
+      expect(checked()).toEqual(["No limit"]);
     });
   });
 

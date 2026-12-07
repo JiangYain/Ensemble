@@ -1,5 +1,6 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { expect, vi } from "vitest";
 import { replay, toSummary } from "@shared/projection";
 import { EventLog } from "@shared/testing";
 import type { SessionSummary } from "@shared/types";
@@ -114,6 +115,13 @@ export const menuEl = (): HTMLElement => {
   if (found.length !== 1) throw new Error(`应该恰好有一个菜单，实际 ${found.length} 个`);
   return found[0]!;
 };
+
+export async function positionedMenu(): Promise<HTMLElement> {
+  const menu = menuEl();
+  await vi.waitFor(() => expect(menu.hasAttribute("data-ready")).toBe(true));
+  return menu;
+}
+
 export const itemNamed = (name: string | RegExp): HTMLElement => {
   const found = [...menuEl().querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => {
     const text = item.getAttribute("aria-label") ?? item.textContent ?? "";

@@ -14,10 +14,10 @@
 import { advanceDelivery } from "./delivery";
 import type { EnsembleEvent } from "./events";
 import { msBetween } from "./format";
-import type { SessionState } from "./projection-state";
+import type { RunMarks, SessionState } from "./projection-state";
 import { closeStreaming, getItem, getMessage, getRun, itemKey, putItem, putMessage, putRun, settleQuestion } from "./projection-timeline";
 import { questionItemId } from "./questions";
-import type { AssistantItem, QuestionItem, ReasoningItem, ToolItem } from "./types";
+import type { AssistantItem, QuestionItem, ReasoningItem, RunId, ToolItem } from "./types";
 
 type ToolEvent = Extract<EnsembleEvent, { kind: "tool.updated" }>;
 
@@ -76,6 +76,22 @@ function mergeToolUpdate(state: SessionState, existing: ToolItem, event: ToolEve
   }
   if (existing.status !== "failed" && next.status === "failed") state.counters.failedTools += 1;
   putItem(state, next);
+}
+
+/** 取某次运行的到达时刻记录，还没有就建一份（见 `RunMarks`）；兼容缺少 `runMarks` 的外部构造状态。 */
+function marksOf(state: SessionState, runId: RunId): RunMarks {
+  const all = (state.runMarks ??= {});
+  return (all[runId] ??= {});
+}
+
+/**
+ * 记下本次运行第一段非空文字的到达时刻与方式；已经记过就不动它。
+ * 方式只看事件种类：`assistant.delta` 是流式增量；`assistant.completed` 带着全文是一次性给出，那是“文字完整到达”，不是“首字”。
+ * 没有运行标识的文字（老日志、没有运行在进行时来的事件）不归到任何一次运行，与条目上的 `runId` 同一口径。
+ */
+function markFirstText(state: SessionState, runId: RunId | undefined, text: string | undefined, at: string, streamed: boolean): void {
+  if (!runId || text === undefined || text.trim() === "") return;
+  marksOf(state, runId).firstText ??= { at, streamed };
 }
 
 /** 本文件处理的事件种类；projection.ts 的 `applyEvent` 按同一份清单分派进来。 */
@@ -158,6 +174,7 @@ export function applyContentEvent(state: SessionState, event: ContentEvent): voi
           ...(event.data.phase ? { phase: event.data.phase } : {}),
         });
       }
+      markFirstText(state, event.runId, event.data.text, event.at, true);
       break;
     }
 
@@ -186,6 +203,7 @@ export function applyContentEvent(state: SessionState, event: ContentEvent): voi
           ...(phase ? { phase } : {}),
         });
       }
+      markFirstText(state, event.runId, event.data.text ?? existing?.text, event.at, false);
       break;
     }
 
@@ -262,7 +280,13 @@ export function applyContentEvent(state: SessionState, event: ContentEvent): voi
 
     case "usage.updated": {
       const runId = event.runId ?? state.activeRunId;
-      if (runId) state.usageByRun[runId] = { ...state.usageByRun[runId], ...event.data.usage };
+      if (runId) {
+        const previous = state.usageByRun[runId];
+        const next = { ...previous, ...event.data.usage };
+        state.usageByRun[runId] = next;
+        // 记下输出 token 数“变了”的那一刻；数值没变的重复上报不推进它，否则运行中的速度会拿旧数字去除新的时间。
+        if (next.outputTokens !== undefined && next.outputTokens !== previous?.outputTokens) marksOf(state, runId).outputAt = event.at;
+      }
       break;
     }
 

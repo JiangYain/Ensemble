@@ -21,7 +21,7 @@ import {
  * 零圆角守卫：读源码文本，不渲染。
  * 本文件读仓库、对照例外表（KEPT、CURVED_ICONS、BRAND_SVG_DIR）；检测器是 corner-system.scan.ts 里的纯函数，检测器自己的自检（样本文本，不读仓库）在 corner-system.selfcheck.test.ts。
  *
- * Ensemble 的网页没有圆角——不是“圆角很小”，是没有。这里防止它悄悄长回来，范围是 src/web 下所有的样式表、非测试的 TS / TSX / HTML 与 SVG：
+ * Ensemble 的界面以直角为主，聚焦页发送按钮为圆形。检查范围是 src/web 下所有的样式表、非测试的 TS / TSX / HTML 与 SVG：
  *  · CSS：任何 `*-radius`（含各角的写法、简写、`-webkit-` 前缀、变量、!important，写在 @media / @supports 里也一样）只能是 0；不存在 `--r-*` / `--seg-r` / `--corner` 或名字里带 radius 的变量，
  *    `rx` / `ry` 属性为 0；不用 corner-shape；clip-path 不带 round / circle() / ellipse()，任何 path("…") 里没有曲线命令；
  *    径向渐变不写 circle（不论它在第一个参数的哪个位置，如 `closest-side circle`），也不写“只给一个长度、没有形状”的圆（`radial-gradient(20px at …)`）；conic-gradient 不用；
@@ -35,7 +35,7 @@ import {
  *  · 原生 radio / checkbox：藏在自绘外观后面的（opacity: 0 盖在上面的），规则里显式写 border-radius: 0——原生单选框自带 50% 的半径，不写的话上面的扫描看不见；
  *  · SVG 文件：同上。
  *
- * 用量环已经是方环（一条方形路径上的几截平头、尖角的虚线，没有 <circle>），不再是例外，见下面“用量环”那一条。
+ * 用量环的弧段共用 KEPT 里登记的一处 <circle>。
  * 例外只有 KEPT 与 CURVED_ICONS 里列出的，以及按目录放行的第三方品牌标与模型标（BRAND_SVG_DIR，即 src/web/marks/ 下的 .svg，形状是别人的商标与官方矢量；同目录的 brand.css 照常扫），每一项都写明了为什么留；守卫同时核对例外是否还在，过期的例外也会红——
  * 要新增例外，先在这里写理由。间隔号 “·” 是标点（文案里的分隔符），不是图形，不在检查之内。
  * 守卫是读文本的，抓不到的写在这里，别当成“已经保证”：用 ellipse 写、却放进方形盒子里的渐变（要靠评审）；运行时拼出来的样式字符串；浏览器自己画的控件（下拉框的展开列表等）。
@@ -84,14 +84,28 @@ interface Kept {
   file: string;
   /** 放行的检出：只放这些，同一个文件里别的圆角照样红。 */
   allow: RegExp;
+  /** 指定时，匹配的源码检出数必须与登记一致。 */
+  count?: number;
   why: string;
 }
 
 const KEPT: readonly Kept[] = [
   {
+    file: `${ROOT}/styles/intervention.css`,
+    allow: /^border-radius: 50%$/,
+    count: 1,
+    why: "用户于 2026-12-01 指定聚焦页输入区的发送按钮使用圆形。",
+  },
+  {
     file: `${ROOT}/public/favicon.svg`,
     allow: /./,
     why: "浏览器标签页图标：index.html 里是空图标（data:,），没有任何地方引用它，仍是旧版的圆角底板与圆点；没有重画，等用户决定是重画成直角还是删掉。",
+  },
+  {
+    file: `${ROOT}/components/UsageRing.tsx`,
+    allow: /^<circle$/,
+    count: 1,
+    why: "用户 2026-11-28 明确要求用量环是圆的，取代 2026-11-22 的方环决定",
   },
 ];
 const keptFiles = new Set(KEPT.map((kept) => kept.file));
@@ -111,6 +125,7 @@ const CURVED_ICONS: Readonly<Record<string, string>> = {
   eyeOff: "眼眶（同一条曲线）加一道斜线",
   settings: "齿轮：齿顶与齿根各是一段圆弧，中心孔是圆",
   user: "人像：头是圆、肩是弧",
+  identityBadge: "身份卡里的头像与肩线，外层卡片使用直角",
   hand: "手：指尖与手掌的有机轮廓",
 };
 
@@ -127,8 +142,10 @@ describe("零圆角守卫 · 样式表", () => {
     expect(codeFiles.length).toBeGreaterThan(50);
   });
 
-  it("任何 *-radius 声明都是 0；没有圆角变量、corner-shape、圆形剪裁 / 渐变 / 项目符号 / 点线 / 内联圆 / 字符、圆头线帽", () => {
+  it("只有聚焦页发送按钮使用圆形，其他样式遵守直角规则", () => {
     expect(offenders(cssFiles, cssViolations)).toEqual([]);
+    const composer = stripCss(read(`${ROOT}/styles/intervention.css`));
+    expect(composer).toMatch(/(?:^|\})\s*\.composer \.send-btn\s*\{[^{}]*\bborder-radius:\s*50%\s*;/);
   });
 
   it("表单控件显式清零圆角（有的浏览器与系统主题会给控件自带圆角，不指望“没声明就是直角”）", () => {
@@ -204,19 +221,13 @@ describe("零圆角守卫 · 例外还在（过期的例外也会红）", () => 
     for (const kept of KEPT) {
       expect(kept.why.length, kept.file).toBeGreaterThan(20);
       expect(files, `${kept.file} 已不存在：把它从 KEPT 里拿掉`).toContain(kept.file);
-      const raw = kept.file.endsWith(".svg") ? svgViolations(read(kept.file)) : codeViolations(read(kept.file));
+      const scan = kept.file.endsWith(".css") ? cssViolations : kept.file.endsWith(".svg") ? svgViolations : codeViolations;
+      const raw = scan(read(kept.file));
       const excused = raw.filter((finding) => kept.allow.test(finding));
       expect(excused.length, `${kept.file} 里已经没有需要放行的东西：把它从 KEPT 里拿掉`).toBeGreaterThan(0);
+      if (kept.count !== undefined) expect(excused, kept.file).toHaveLength(kept.count);
     }
     expect([...keptFiles].sort()).toEqual(KEPT.map((kept) => kept.file).sort());
-  });
-
-  it("用量环是方环：UsageRing.tsx 里没有 <circle>，每一段是平头、尖角的虚线；容器与中心的合计没有圆角", () => {
-    expect(read(`${ROOT}/components/UsageRing.tsx`)).not.toMatch(/<circle/);
-    const sidebar = stripCss(read(`${ROOT}/styles/sidebar.css`));
-    expect(sidebar).toMatch(/\.usage-seg\s*\{[^}]*stroke-linecap:\s*butt/);
-    expect(sidebar).toMatch(/\.usage-seg\s*\{[^}]*stroke-linejoin:\s*miter/);
-    expect(sidebar).not.toMatch(/\.usage-[\w-]+\s*\{[^}]*radius/);
   });
 
   it("CURVED_ICONS 每一项都写着理由", () => {

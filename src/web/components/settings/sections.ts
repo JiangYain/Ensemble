@@ -6,6 +6,7 @@ import { ExecutorsActions, ExecutorsSection, executorsSummary } from "./Executor
 import { GeneralSection, generalSummary } from "./GeneralSection";
 import { HistorySection, historySummary } from "./HistorySection";
 import { ProfilesSection, profilesSummary } from "./ProfilesSection";
+import { VersionSection, versionSummary } from "./VersionSection";
 
 /**
  * 设置窗口的分区登记表：导航与内容都从这里渲染，窗口里没有任何“if (section === …)”。加一项设置 = 在 SECTIONS 里登记一个条目 + 写一个组件：
@@ -31,10 +32,11 @@ export interface SettingsSection {
 }
 
 export const SECTIONS = [
-  { id: "executors", labelKey: "settings.section.executors", icon: "layers", summary: executorsSummary, Component: ExecutorsSection, actions: ExecutorsActions },
-  { id: "profiles", labelKey: "settings.section.profiles", icon: "bot", summary: profilesSummary, Component: ProfilesSection },
-  { id: "general", labelKey: "settings.section.general", icon: "globe", summary: generalSummary, Component: GeneralSection },
-  { id: "history", labelKey: "settings.section.history", icon: "clock", summary: historySummary, Component: HistorySection },
+  { id: "executors", labelKey: "settings.section.executors", icon: "terminalWindow", summary: executorsSummary, Component: ExecutorsSection, actions: ExecutorsActions },
+  { id: "profiles", labelKey: "settings.section.profiles", icon: "identityBadge", summary: profilesSummary, Component: ProfilesSection },
+  { id: "general", labelKey: "settings.section.general", icon: "sliders", summary: generalSummary, Component: GeneralSection },
+  { id: "history", labelKey: "settings.section.history", icon: "archive", summary: historySummary, Component: HistorySection },
+  { id: "version", labelKey: "settings.section.version", icon: "info", summary: versionSummary, Component: VersionSection },
 ] as const satisfies readonly SettingsSection[];
 
 export type SettingsSectionId = (typeof SECTIONS)[number]["id"];

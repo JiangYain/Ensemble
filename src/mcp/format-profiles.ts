@@ -6,15 +6,29 @@ import { describeIssue, type FieldSource, type ProfileEcho, type ProfileField, t
  * 单独成文件：format.ts 是各个工具共用的大文件，别的改动也在动它。
  */
 
-const FIELDS: readonly ProfileField[] = ["harness", "model", "effort", "access"];
+const FIELDS: readonly ProfileField[] = ["harness", "model", "effort", "access", "fast"];
+/**
+ * 回执里字段的写法。fast 写成 “fast setting”：裸的 “fast by default” 会被读成“默认就是 Fast”，而它说的是“这一项取默认值”（跟随用户给这个执行端定的 Fast 策略）。
+ * `sources.fast` 只有新服务在 Codex 上才给：角色与你都没写是 `default`，写了才是 `profile` / `explicit`；其他执行端没有这一项（显式传了或角色写了除外），
+ * 老服务的回执里也没有它。没有这个键时，下面按来源筛字段自然落空，那样的回执与以前一字不差。
+ */
+const FIELD_TEXT: Partial<Record<ProfileField, string>> = { fast: "fast setting" };
 const SOURCES: readonly FieldSource[] = ["profile", "explicit", "default"];
 const SOURCE_TEXT: Record<FieldSource, string> = { profile: "from the role", explicit: "from your call", default: "by default" };
 
+/** Fast 的取值：on / off。off 是一个明确的取值（标准速度），不是“没有”。 */
+function fastWord(value: boolean): string {
+  return value ? "on" : "off";
+}
+
 function skippedText(item: SkippedField): string {
-  const shown = `${item.field} "${item.value}"`;
+  // fast 的取值是布尔：写成 on / off，不写成 "true"。
+  const shown = item.field === "fast" ? `fast ${fastWord(item.value)}` : `${item.field} "${item.value}"`;
   switch (item.why) {
     case "overridden":
-      return `${shown} (you passed ${item.field === "access" ? "another access level" : `another ${item.field}`})`;
+      // 只要显式给了 fast，角色里的 fast 就记为 overridden——哪怕给的值与角色里的一样。所以 fast 这里不说“another”：
+      // 不断言两个值不同，只说这一项是你自己给的。
+      return `${shown} (${item.field === "fast" ? "you explicitly supplied fast" : `you passed ${item.field === "access" ? "another access level" : `another ${item.field}`}`})`;
     case "other_harness":
       return `${shown} (it belongs to the role's harness, not the one you passed)`;
     case "other_model":
@@ -26,7 +40,7 @@ function skippedText(item: SkippedField): string {
 export function renderRoleEcho(echo: ProfileEcho): string[] {
   const groups = SOURCES.map((source) => ({ source, fields: FIELDS.filter((field) => echo.sources[field] === source) }))
     .filter((group) => group.fields.length > 0)
-    .map((group) => `${group.fields.join(", ")} ${SOURCE_TEXT[group.source]}`);
+    .map((group) => `${group.fields.map((field) => FIELD_TEXT[field] ?? field).join(", ")} ${SOURCE_TEXT[group.source]}`);
   const lines = [`    role "${echo.name}": ${groups.join("; ")}.`];
   if (echo.skipped && echo.skipped.length > 0) lines.push(`    not applied from the role: ${echo.skipped.map(skippedText).join("; ")}.`);
   return lines;
@@ -49,6 +63,10 @@ function roleLine(entry: ProfileReportEntry): string {
     const level = entry.access ?? "full";
     const caveat = level === "read_only" && effective?.enforcement === "advisory" ? " (prompt-only)" : level === "read_only" && effective?.enforcement === "none" ? " (not enforced)" : "";
     parts.push(`access ${level}${entry.access === undefined ? " (default)" : ""}${caveat}`);
+    // Fast：角色绑定的取值照写，包括显式的标准（false，写成 off (standard)）——“绑了标准”与“没绑”是两回事，不能因为 false 是假值就省掉。
+    // 没绑时只在服务说此刻实际会落成 Fast（`effective.fast`，用户把这个执行端的策略设成 on）时才写一笔；标准是底色，不重复。
+    if (entry.fast !== undefined) parts.push(`fast ${entry.fast ? "on" : "off (standard)"}`);
+    else if (effective?.fast === true) parts.push("fast on (default)");
   }
   const verdict = check.usable ? "usable now" : `NOT usable now: ${describeIssue(check.issue)}`;
   return `• ${entry.name} — ${parts.length > 0 ? `${parts.join(" · ")} — ` : ""}${verdict}`;
@@ -79,6 +97,8 @@ export function profilesData(report: ProfilesReport): Record<string, unknown> | 
       ...(entry.model !== undefined ? { model: entry.model } : {}),
       ...(entry.effort !== undefined ? { effort: entry.effort } : {}),
       ...(entry.access !== undefined ? { access: entry.access } : {}),
+      // 绑定的 fast 原样给出，false（显式标准）也要有：它与“没绑定”（没有这个键）不同。
+      ...(entry.fast !== undefined ? { fast: entry.fast } : {}),
       ...(entry.check.usable ? { effective: entry.check.effective } : { reason: entry.check.issue.reason, why: describeIssue(entry.check.issue) }),
     })),
   };

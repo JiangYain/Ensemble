@@ -130,14 +130,13 @@ describe("useEmptiedSpace：正看着的 Main Agent 空间被归档清空", () =
     expect(store.get().toasts).toEqual([]);
   });
 
-  it("不在概览页的某个 Main Agent 空间上（“已归档”视图、聚焦页、全部空间、进行中）：不涉及", () => {
+  it("不在概览页的某个 Main Agent 空间上（聚焦页、全部空间、进行中）：不涉及", () => {
     const both = buildWorkspaces([live("a1", A), live("b1", B)]);
     const onlyB = buildWorkspaces([live("b1", B)]);
     store.set({ archived: { a1: shelved("a1", A) } });
 
-    // 页面把“上次看的空间”当作 scope 交过来（已归档视图、聚焦页）；全部空间与进行中的 scope 本身就不是某个 Main Agent。
+    // 页面把“上次看的空间”当作 scope 交过来（聚焦页）；全部空间与进行中的 scope 本身就不是某个 Main Agent。
     const pages: Array<{ route: Route; scope: WorkspaceScope }> = [
-      { route: { kind: "archived" }, scope: scopeOf(A) },
       { route: { kind: "session", id: "a1" }, scope: scopeOf(A) },
       { route: { kind: "overview", scope: { kind: "all" } }, scope: { kind: "all" } },
       { route: { kind: "overview", scope: { kind: "active" } }, scope: { kind: "active" } },

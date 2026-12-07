@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { FieldSource, ProfileCheck, ProfileEcho, ProfileEffective, ProfileField, ProfileIssue, ProfileReportEntry, ProfilesReport, SkippedField } from "@shared/profiles";
+import type { FieldSource, FieldSources, ProfileCheck, ProfileEcho, ProfileEffective, ProfileField, ProfileIssue, ProfileReportEntry, ProfilesReport, SkippedField } from "@shared/profiles";
 import { profilesData, renderProfiles, renderRoleEcho } from "./format-profiles";
 
 /**
@@ -7,7 +7,11 @@ import { profilesData, renderProfiles, renderRoleEcho } from "./format-profiles"
  * 都是纯函数，这里只测“写成什么字”；它们在工具里怎么被用上见 bridge.profiles.test.ts。
  */
 
-const sources = (patch: Partial<Record<ProfileField, FieldSource>> = {}): Record<ProfileField, FieldSource> => ({
+/**
+ * 一份“老服务给的”回执来由：只有四项，没有 fast（`FieldSources.fast` 是可选的——老服务没有这个键，新服务也只在 Codex 上给）。
+ * 带 fast 的新回执见 format-profiles.fast.test.ts。
+ */
+const sources = (patch: Partial<Record<ProfileField, FieldSource>> = {}): FieldSources => ({
   harness: "profile",
   model: "profile",
   effort: "profile",

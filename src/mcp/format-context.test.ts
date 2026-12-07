@@ -98,3 +98,86 @@ describe("renderContextRefs", () => {
     expect(lines[2]).toContain(`“${"T".repeat(59)}…”`);
   });
 });
+
+describe("renderContextRefs：取样时上游还没结束", () => {
+  it.each(["starting", "queued", "running"] as const)("%s：括号里写明“not finished: partial output”，整行（结果、文件、错误）都只是当时已记录的", (phase) => {
+    const lines = renderContextRefs([
+      receipt({
+        phase,
+        include: ["result", "files", "error"],
+        result: { found: true, label: "unlabeled", runIndex: 1, chars: 32, sentChars: 32, inProgress: true },
+        files: { total: 1, sent: 1 },
+        error: { found: false },
+      }),
+    ]);
+
+    expect(lines).toEqual([
+      HEADER_ONE,
+      `      ses_up “Fix the parser” (codex; ${phase} when read, not finished: partial output): result: last message, not marked final, 32 chars, run 1 of 1 (not finished: partial); files: 1 path; error: none recorded`,
+    ]);
+  });
+
+  it("什么都还没写（排队中、没有任何运行文字）：阶段照写，结果是“none”，不假装有内容", () => {
+    const lines = renderContextRefs([receipt({ phase: "queued", runCount: 0, result: { found: false, reason: "no_runs" } })]);
+
+    expect(lines[1]).toBe("      ses_up “Fix the parser” (codex; queued when read, not finished: partial output): result: none (the session has no runs)");
+  });
+
+  it.each([
+    ["queued", "running", "run 2 (queued) had none yet"],
+    ["starting", "running", "run 2 (starting) had none yet"],
+    ["running", "running", "run 2 (running) had none yet"],
+    ["failed", "done", "run 2 (failed) had none"],
+    ["cancelled", "done", "run 2 (cancelled) had none"],
+    ["completed", "done", "run 2 (completed) had none"],
+  ] as const)("被跳过的最新一次运行是 %s：没结束的写“had none yet”（还没有），已结束的写“had none”", (status, phase, phrase) => {
+    const lines = renderContextRefs([
+      receipt({ phase, runCount: 2, result: { found: true, label: "final", runIndex: 1, chars: 29, sentChars: 29, latest: { runIndex: 2, status } } }),
+    ]);
+
+    expect(lines[1]).toContain(`run 1 of 2; ${phrase}`);
+    // 句子到此为止：已结束的写法后面没有 “yet”，没结束的有。
+    expect(lines[1]?.endsWith(phrase)).toBe(true);
+  });
+
+  it("多轮：最新一次运行没结束、已经写了一部分，同时更早的一次运行有最终回答没有交——两件事都写明", () => {
+    const lines = renderContextRefs([
+      receipt({
+        phase: "running",
+        runCount: 2,
+        result: { found: true, label: "unlabeled", runIndex: 2, chars: 40, sentChars: 40, inProgress: true, earlierFinal: { runIndex: 1 } },
+      }),
+    ]);
+
+    expect(lines[1]).toBe(
+      "      ses_up “Fix the parser” (codex; running when read, not finished: partial output): " +
+        "result: last message, not marked final, 40 chars, run 2 of 2 (not finished: partial); run 1 had a final answer, not copied",
+    );
+  });
+
+  it("截断与未结束可以同时出现：先写交了多少，再写这是部分", () => {
+    const lines = renderContextRefs([receipt({ phase: "running", result: { found: true, label: "unlabeled", runIndex: 1, chars: 50_000, sentChars: 40_000, inProgress: true } })]);
+
+    expect(lines[1]).toContain("result: last message, not marked final, first 40000 of 50000 chars (truncated), run 1 of 1 (not finished: partial)");
+  });
+
+  it.each(["ready", "done", "failed", "cancelled", "stopped", "lost"] as const)("%s：不是进行中的阶段，回执一个字都不带“not finished”", (phase) => {
+    const lines = renderContextRefs([receipt({ phase, result: { found: true, label: "final", runIndex: 1, chars: 5, sentChars: 5 } })]);
+
+    expect(lines[1]).toBe(`      ses_up “Fix the parser” (codex; ${phase} when read): result: final answer, 5 chars, run 1 of 1`);
+    expect(lines.join("\n")).not.toContain("not finished");
+  });
+
+  it("多个会话：只有进行中的那一行带标记，已结束的照旧", () => {
+    const lines = renderContextRefs([
+      receipt({ sessionId: "ses_a", title: "Upstream A", result: { found: true, label: "final", runIndex: 1, chars: 3, sentChars: 3 } }),
+      receipt({ sessionId: "ses_b", title: "Upstream B", phase: "running", result: { found: true, label: "unlabeled", runIndex: 1, chars: 4, sentChars: 4, inProgress: true } }),
+    ]);
+
+    expect(lines).toEqual([
+      HEADER_MANY(2),
+      "      ses_a “Upstream A” (codex; done when read): result: final answer, 3 chars, run 1 of 1",
+      "      ses_b “Upstream B” (codex; running when read, not finished: partial output): result: last message, not marked final, 4 chars, run 1 of 1 (not finished: partial)",
+    ]);
+  });
+});

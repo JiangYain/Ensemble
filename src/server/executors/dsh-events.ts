@@ -1,7 +1,7 @@
 import { clip } from "@shared/format";
 import type { ToolUpdate } from "@shared/events";
 import type { AccessLevel, ErrorInfo, FileChange, ModelInfo, PlanEntry, Preview, ToolCategory, ToolStatus, Usage } from "@shared/types";
-import { arr, asRecord, categorizeTool, countLines, displayPath, errorInfoFromText, inputPreview, num, oneLine, outputPreview, str, type Json } from "./common";
+import { lineDiff, type LineDiff, arr, asRecord, categorizeTool, countLines, displayPath, errorInfoFromText, inputPreview, num, oneLine, outputPreview, str, type Json } from "./common";
 import type { DshRpcError } from "./dsh-rpc";
 
 /**
@@ -73,32 +73,6 @@ export function toolTitle(name: string, input: Json | undefined, cwd: string): s
       return first ? oneLine(first, 120) : name;
     }
   }
-}
-
-interface LineDiff {
-  /** `-旧行` / `+新行`，去掉了首尾相同的行。 */
-  text: string;
-  added: number;
-  removed: number;
-}
-
-/** edit 的“旧文本→新文本”只看真正变了的行：首尾相同的行不算增删。 */
-function lineDiff(oldText: string, newText: string): LineDiff {
-  const before = oldText.split("\n");
-  const after = newText.split("\n");
-  let head = 0;
-  while (head < before.length && head < after.length && before[head] === after[head]) head += 1;
-  let tailLength = 0;
-  while (
-    tailLength < before.length - head &&
-    tailLength < after.length - head &&
-    before[before.length - 1 - tailLength] === after[after.length - 1 - tailLength]
-  ) {
-    tailLength += 1;
-  }
-  const removed = before.slice(head, before.length - tailLength);
-  const added = after.slice(head, after.length - tailLength);
-  return { text: [...removed.map((line) => `-${line}`), ...added.map((line) => `+${line}`)].join("\n"), added: added.length, removed: removed.length };
 }
 
 function editDiff(input: Json | undefined): LineDiff | undefined {

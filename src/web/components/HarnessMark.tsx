@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { HarnessId } from "@shared/types";
 import "../marks/brand.css"; // 品牌标识色层（Git 橙等节点标识色在此，随 harness 标一起全局生效）
+import antigravityMark from "../marks/antigravity.svg";
 import claudeCodeMark from "../marks/claude-code.svg";
 import codexMark from "../marks/codex.svg";
 import cursorMark from "../marks/cursor.svg";
@@ -51,8 +52,13 @@ export interface HarnessMarkEntry {
  * 它就是 DeepSeek 的鲸鱼标，DSH 没有单独的图形；与 DeepSeek 模型标同形，但模型标另有品牌色（brand.css），不会混成一个。
  * viewBox 是 50×50 的方画布，鲸鱼全由三次贝塞尔曲线构成，可见包围盒按曲线极值算为 0.9668 × 0.7263（Chrome 在 2400×2400 画布上实测一致）；
  * 墨量小：方格 24 里按 reach = 1 画（已是上限），可见面积也只有约 218 px²，是各枚里最轻的，没有再收的余地。来源与条款见 marks/README.md。
+ * agy（Antigravity CLI）与来源卡上的 Antigravity 宿主用同一枚官方彩标（marks/antigravity.svg，文件只有这一份，OriginNode 的 HostMark 直接引用它）：
+ * 图标说明不了“宿主”还是“执行端”，区分靠位置与文字——来源卡（宿主）头部只有图标、悬停写“发起端：Antigravity”，会话卡与聚焦页（执行端）写“Antigravity CLI”。
+ * 它的可见图形是 `<mask>` 里那一条拱形剪影（里面的渐变色块被它裁掉，路径在画布外的部分不可见）：按曲线极值算为 24 × 22.109，左缘贴 0、上缘 1、下缘 23.109（24 画布）；
+ * 剪影面积约 196 px²（按路径折线化算的，没有在 Chrome 里量；方格 24 里 reach = 1，比 DSH 的约 218 还轻），所以与 Cursor、Claude Code、DSH 一样占满方格，没有再收的余地。
  */
 export const HARNESS_MARKS = {
+  agy: { src: antigravityMark, optical: { left: 0, top: 0.0417, width: 1, height: 0.9212, reach: 1 } },
   claude: { src: claudeCodeMark, optical: { left: 0, top: 0.1875, width: 1, height: 0.625, reach: 1 } },
   codex: { src: codexMark, optical: { left: 0, top: 0, width: 1, height: 1, reach: 22 / 24 } },
   cursor: { src: cursorMark, optical: { left: 0.0614, top: 0, width: 0.8772, height: 1, reach: 1 } },

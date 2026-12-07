@@ -3,11 +3,7 @@ import { describe, expect, it } from "vitest";
 import { overlapsOf, session } from "./layout.fixtures";
 import { layoutScene, originNodeId, type SceneLayout } from "./layout";
 
-/**
- * 同一张画布里所有来源块的来源卡用同一种摆法（W5，用户的决定：“全部空间”里各来源卡的摆法统一）。
- * 以前每个来源块各自在“来源卡在上 / 在左”里取不被压过的那一种，同一张图里就会有的在上、有的在左；
- * 现在整张画布按摆法各规划一遍，整体缩放更大的采用（一样大取在上面的），单个来源块的画布不受影响（见 layout-plan 的 planLattice）。
- */
+/** 单空间与全部空间都为 Main Agent 保留所属会话块的左侧。 */
 
 /**
  * 一个来源名下的会话：`roots` 里每一项是一个根会话带几个子会话。可带 `workspace`（画 Folder 卡）。
@@ -56,7 +52,7 @@ describe("layoutScene · 同一张画布里来源卡的摆法统一", () => {
       const layout = layoutScene(sessions, { area: area ?? AREA, hideContextNodes: true, ...options });
       expect(layout.grid).toBe(true);
       const placements = origins.map((_, i) => placementOf(layout, `cursor:o${i}`));
-      expect(new Set(placements).size, placements.join(",")).toBe(1);
+      expect(new Set(placements)).toEqual(new Set(["left"]));
       expect(overlapsOf(layout)).toEqual([]);
     });
   }
@@ -70,7 +66,7 @@ describe("layoutScene · 同一张画布里来源卡的摆法统一", () => {
     const layout = layoutScene(sessions, { area: AREA, ...options });
     expect(layout.nodes.some((n) => n.kind === "folder")).toBe(true);
     const placements = ["cursor:a", "cursor:b", "cursor:c"].map((key) => placementOf(layout, key));
-    expect(new Set(placements).size, placements.join(",")).toBe(1);
+    expect(new Set(placements)).toEqual(new Set(["left"]));
     expect(overlapsOf(layout)).toEqual([]);
   });
 
@@ -81,14 +77,13 @@ describe("layoutScene · 同一张画布里来源卡的摆法统一", () => {
     const visible = new Set([...a, ...c].map((s) => s.id));
     const layout = layoutScene([...a, ...b, ...c], { area: AREA, hideContextNodes: true, visible, collapsed: new Set(["cursor:b"]), ...options });
     expect(placementOf(layout, "cursor:b")).toBeUndefined();
-    expect(placementOf(layout, "cursor:a")).toBe(placementOf(layout, "cursor:c"));
+    expect(placementOf(layout, "cursor:a")).toBe("left");
+    expect(placementOf(layout, "cursor:c")).toBe("left");
   });
 
-  it("只有一个来源块时不强行统一成在上：仍按它自己的最优摆法排（12 个单卡在上，三棵各带 6 个子会话的树在左）", () => {
-    // 单来源画布没有“统一”可言，排布与统一之前逐字相同（golden 里的单来源用例守着整体，这里只守摆法的取舍）。
-    // 摆法是 layoutScene 的实测结果（1088×704）：又宽又矮的 12 个单卡来源卡在上面居中；三棵树并排时在左边省掉一整行高度、换一列宽度。
+  it("单来源的独立会话和深层会话树都从左向右排", () => {
     const flat = layoutScene(originOf("cursor:flat", singles(12), 1), { area: AREA, hideContextNodes: true, ...options });
-    expect(placementOf(flat, "cursor:flat")).toBe("top");
+    expect(placementOf(flat, "cursor:flat")).toBe("left");
     const trees = layoutScene(originOf("cursor:trees", [6, 6, 6], 1), { area: AREA, hideContextNodes: true, ...options });
     expect(placementOf(trees, "cursor:trees")).toBe("left");
   });

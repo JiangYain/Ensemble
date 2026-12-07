@@ -86,10 +86,12 @@ export function applyRunEvent(state: SessionState, event: RunEvent): void {
         ...(patch.title !== undefined ? { title: patch.title } : {}),
         ...(patch.model !== undefined ? { model: { ...state.meta.model, ...patch.model } } : {}),
         ...(patch.effort !== undefined ? { effort: patch.effort } : {}),
+        ...(typeof patch.fast === "boolean" ? { fast: patch.fast } : {}),
         ...(patch.nativeRef !== undefined ? { nativeRef: patch.nativeRef } : {}),
         ...(patch.capabilities !== undefined ? { capabilities: patch.capabilities } : {}),
         ...(patch.accessEnforcement !== undefined ? { accessEnforcement: patch.accessEnforcement } : {}),
       };
+      if (patch.fast === null) delete state.meta.fast;
       break;
     }
 

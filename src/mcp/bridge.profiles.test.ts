@@ -99,11 +99,12 @@ describe("delegate：按角色委派", () => {
     const result = await call("delegate", task({ profile: "verify" }));
     expect(result.isError).toBe(false);
     expect(result.text).toContain("Delegated to ");
-    expect(result.text).toContain('role "verify": harness, model, effort, access from the role.');
+    // Codex 的 Fast 来由新服务一定给：角色与调用都没写 fast，就是“默认”（跟随用户给这个执行端定的策略）。其余执行端没有这一项，见下一条（Pi）。
+    expect(result.text).toContain('role "verify": harness, model, effort, access from the role; fast setting by default.');
     expect(result.text).not.toContain("not applied from the role");
     expect(result.data).toMatchObject({
       harness: "codex",
-      profile: { name: "verify", sources: { harness: "profile", model: "profile", effort: "profile", access: "profile" } },
+      profile: { name: "verify", sources: { harness: "profile", model: "profile", effort: "profile", access: "profile", fast: "default" } },
     });
     expect(service.hub.summary(result.data?.["sessionId"] as string)).toMatchObject({ harness: "codex", model: { requested: "m-big" }, effort: "high", access: "read_only" });
   });
@@ -114,6 +115,9 @@ describe("delegate：按角色委派", () => {
     const result = await call("delegate", task({ profile: "Scout" }));
     expect(result.isError).toBe(false);
     expect(result.text).toContain('role "scout": harness from the role; model, effort, access by default.');
+    // Pi 没有 Fast 档：回执里不提 fast（这里的模型 id 里带 “fast” 字样，所以按整句断言）。
+    expect(result.text).not.toContain("fast setting");
+    expect((result.data?.["profile"] as { sources: object }).sources).not.toHaveProperty("fast");
     expect(service.hub.summary(result.data?.["sessionId"] as string)).toMatchObject({ harness: "pi", access: "full" });
   });
 
@@ -122,7 +126,7 @@ describe("delegate：按角色委派", () => {
     await role("verify", VERIFY);
     const result = await call("delegate", task({ profile: "verify", effort: "low", access: "full" }));
     expect(result.isError).toBe(false);
-    expect(result.text).toContain('role "verify": harness, model from the role; effort, access from your call.');
+    expect(result.text).toContain('role "verify": harness, model from the role; effort, access from your call; fast setting by default.');
     expect(result.text).toContain('not applied from the role: effort "high" (you passed another effort); access "read_only" (you passed another access level).');
     expect(service.hub.summary(result.data?.["sessionId"] as string)).toMatchObject({ harness: "codex", model: { requested: "m-big" }, effort: "low", access: "full" });
   });

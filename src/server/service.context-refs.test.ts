@@ -12,7 +12,7 @@ import { startService, type RunningService } from "./service";
 import { ManualExecutor, until } from "./testing";
 
 /**
- * 会话引用在 HTTP 入口上：`POST /api/sessions` 接受 context 的第五种条目，带回执；
+ * 会话引用在 HTTP 入口上：`POST /api/sessions` 接受 context 的第五种条目，带回执（上游还在进行也接受：交出去的是已记录的部分，回执里标明）；
  * 拒绝时的状态码与错误体；请求体校验；伪造的取样事实被丢掉；health 公布 `context-session-ref`（桥据此判断服务认不认识这种条目）。
  * 展开本身在 context-refs.test.ts / context-refs.merge.test.ts（格式）与 context-refs.reject.test.ts（额度、取不到时的说明），整条路径在 manager.context-refs.test.ts。全部用临时状态目录。
  */
@@ -121,6 +121,37 @@ describe("POST /api/sessions 带会话引用", () => {
     expect(handedOverText(createdEvent.data.meta.task.prompt, item)).toContain(ANSWER);
   });
 
+  it("上游还在运行：同样 201（不再是 409 context_session_active），回执与记录写明当时的阶段与“部分产出”，下游的提示里是它已经写下的半截", async () => {
+    const { service, executor } = await boot();
+    const client = api(service);
+    const upstream = await service.manager.delegate({ harness: "pi", task: "Fix the parser", title: "Fix the parser", cwd: tmpdir(), origin: testOrigin() });
+    await until(() => service.hub.state(upstream.sessionId)?.status === "running", 4000, "the upstream to run");
+    sessionOf(executor, upstream.sessionId).emit({ kind: "assistant.delta", data: { itemId: "m1", text: "Parser fixed, now running the te" }, runId: upstream.runId });
+
+    const response = await delegate(client, [{ kind: "session", sessionId: upstream.sessionId }]);
+
+    expect(response.status).toBe(201);
+    const body = await client.json<DelegateResponse>(response);
+    expect(body.contextRefs).toEqual([
+      expect.objectContaining({
+        sessionId: upstream.sessionId,
+        phase: "running",
+        result: expect.objectContaining({ found: true, label: "unlabeled", runIndex: 1, inProgress: true }),
+      }),
+    ]);
+    const meta = service.hub.state(body.sessionId)?.meta;
+    expect(meta?.task.prompt).toContain('In progress: this session had not finished when it was sampled (phase "running").');
+    expect(meta?.task.prompt).toContain("```text\nParser fixed, now running the te\n```");
+
+    // 页面读的是 session.created 的 meta：取样事实带着阶段与 inProgress，页面据此知道交出去的不是定稿。
+    const detail = await client.json<SessionDetail>(await client.get(`/api/sessions/${body.sessionId}`));
+    const createdEvent = detail.events.find((event) => event.kind === "session.created");
+    if (createdEvent?.kind !== "session.created") throw new Error("session.created is missing");
+    const item = createdEvent.data.meta.task.context[0];
+    if (item?.kind !== "session") throw new Error("expected a session item");
+    expect(item.sample).toMatchObject({ phase: "running", runCount: 1, result: { found: true, inProgress: true } });
+  });
+
   it("夹带的 sample 被校验丢掉：记录里的取样事实只来自服务端自己读到的", async () => {
     const { service, executor } = await boot();
     const client = api(service);
@@ -152,23 +183,6 @@ describe("POST /api/sessions 带会话引用", () => {
 });
 
 describe("POST /api/sessions 带会话引用被拒绝", () => {
-  it("上游还在运行：409 context_session_active，点名并写明阶段，没有创建会话", async () => {
-    const { service } = await boot();
-    const client = api(service);
-    const upstream = await service.manager.delegate({ harness: "pi", task: "Fix the parser", cwd: tmpdir(), origin: testOrigin() });
-    await until(() => service.hub.state(upstream.sessionId)?.status === "running", 4000, "the upstream to run");
-    const before = service.hub.sessionIds().length;
-
-    const response = await delegate(client, [{ kind: "session", sessionId: upstream.sessionId }]);
-
-    expect(response.status).toBe(409);
-    const body = await client.json<ErrorBody>(response);
-    expect(body.error.code).toBe("context_session_active");
-    expect(body.error.message).toContain(`${upstream.sessionId} (running)`);
-    expect(body.error.details).toEqual({ via: "context", sessions: [{ sessionId: upstream.sessionId, phase: "running" }] });
-    expect(service.hub.sessionIds()).toHaveLength(before);
-  });
-
   it("引用的会话不存在：404 not_found，点名", async () => {
     const { service } = await boot();
     const client = api(service);

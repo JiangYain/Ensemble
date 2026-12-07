@@ -22,6 +22,18 @@ import type {
   Usage,
 } from "./types";
 
+/**
+ * 一次运行里几个“什么时候到的”记录。事件日志里这些时刻都有，但投影之后的用量与时间线留不住它们：
+ * 用量只留最新的数值、不带时间；助手文字条目只记第一次出现的时刻，看不出它是一点点流出来的，还是执行端一次给了全文。
+ * 速度栏要说明“这个数字是什么时候报的”“首字是不是真的流式到达”，所以在投影里顺手记下，不另造一份状态。
+ */
+export interface RunMarks {
+  /** 输出 token 数最近一次“变化”（首次出现，或数值改变）时那条 `usage.updated` 的时刻；数值没变的重复上报不推进它。 */
+  outputAt?: string;
+  /** 本次运行第一段非空助手文字出现的时刻，以及它是以增量（`assistant.delta`）还是以一次性全文（`assistant.completed`）到达的。 */
+  firstText?: { at: string; streamed: boolean };
+}
+
 export interface SessionState {
   meta: SessionMeta;
   status: SessionStatus;
@@ -32,6 +44,8 @@ export interface SessionState {
   activity: Activity;
   activityKey: string;
   usageByRun: Record<RunId, Usage>;
+  /** 各次运行的到达时刻记录（见 `RunMarks`），键与 `usageByRun` 一样是运行标识。 */
+  runMarks: Record<RunId, RunMarks>;
   plan: { runId: RunId; entries: PlanEntry[] } | undefined;
   activeRunId: RunId | undefined;
   lastError: ErrorInfo | undefined;
@@ -75,6 +89,7 @@ export function createState(event: CreatedEvent): SessionState {
     activity: { kind: "starting", since: event.at },
     activityKey: "starting",
     usageByRun: {},
+    runMarks: {},
     plan: undefined,
     activeRunId: undefined,
     lastError: undefined,

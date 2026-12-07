@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { holdLayout, memoryOf } from "./arrival-hold";
 import type { Point } from "./arrival-slots";
 import { optionsOf, shapeOf, WINDOWS } from "./arrival.columns.fixtures";
-import { agent, moved, roots, spot } from "./arrival.fixtures";
-import { layoutScene, type Area, type SceneLayout } from "./layout";
+import { agent, moved, roots, spot, withStationaryCards } from "./arrival.fixtures";
+import { boundsOf, layoutScene, type Area, type SceneLayout } from "./layout";
 import { node, overlapsOf } from "./layout.fixtures";
 
 /**
@@ -14,8 +14,8 @@ import { node, overlapsOf } from "./layout.fixtures";
  */
 
 const KEY = "cursor:a";
-const compact = WINDOWS[4]!.area;
-const tall: Area = { w: compact.w, h: 3000 };
+const compact: Area = { w: WINDOWS[4]!.area.w, h: 300 };
+const tall: Area = { w: 432, h: 600 };
 const five = layoutScene(roots(KEY, 5), optionsOf(tall));
 const known = new Set(five.nodes.map((n) => n.id));
 const first = spot(five, agent("r1"));
@@ -31,8 +31,9 @@ const BELOW: Point = { x: first.x, y: first.y + 5 * ROW };
 
 /** 真实的规划（r6 排在这一列的下一格），只把 r6 的坐标改成 `to`：已有的卡、连线、锚点都原样。 */
 function planWith(to: Point): SceneLayout {
-  const plan = layoutScene(roots(KEY, 6), optionsOf(tall));
-  return { ...plan, nodes: plan.nodes.map((n) => (n.id === agent("r6") ? { ...n, x: to.x, y: to.y } : n)) };
+  const plan = withStationaryCards(layoutScene(roots(KEY, 6), optionsOf(tall)), five);
+  const nodes = plan.nodes.map((n) => n.id === agent("r6") ? { ...n, ...to } : n);
+  return { ...plan, nodes, bounds: boundsOf(nodes) };
 }
 
 function hold(to: Point, area: Area) {

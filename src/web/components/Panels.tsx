@@ -7,7 +7,7 @@ import type { SessionState } from "@shared/projection";
 import type { AttentionItem, ContextItem, FileChange, Message, SessionSummary, ToolItem } from "@shared/types";
 import { navigate } from "../lib/app";
 import { addKnown, shownDelta } from "../lib/diffstat";
-import { refDeclared, workspaceTipLine, workspaceUnknown } from "../lib/originText";
+import { originHostLabel, refDeclared, workspaceTipLine, workspaceUnknown } from "../lib/originText";
 import { revealMessage } from "../lib/reveal";
 import { attentionText, clock, dateTime, idHead, phaseLabel, timeOfDay, tokensText, useNow } from "../lib/text";
 import { usageBreakdown } from "../lib/usage";
@@ -22,6 +22,7 @@ import { Icon } from "./Icons";
 import { LineDelta } from "./LineDelta";
 import { HostMark } from "./OriginNode";
 import { Preview } from "./Preview";
+import { SpeedSection } from "./SpeedSection";
 import { Chip, CopyButton, StatusDot } from "./ui";
 import { UsageRing } from "./UsageRing";
 
@@ -123,10 +124,10 @@ export function TaskPanel({ state, summary }: { state: SessionState; summary: Se
       <Section title={t("task.origin")} defaultOpen>
         <div className="origin-card">
           <span className="origin-mark">
-            <HostMark host={origin.host} size={18} />
+            <HostMark host={origin.host} label={origin.hostLabel} size={18} />
           </span>
           <div className="origin-card-text">
-            <div className="origin-card-title">{isUser ? t("origin.user") : t("origin.dispatchedBy", { host: origin.hostLabel })}</div>
+            <div className="origin-card-title">{isUser ? t("origin.user") : t("origin.dispatchedBy", { host: originHostLabel(origin) })}</div>
             <div className="origin-card-sub">
               {origin.sessionRef ? (
                 <>
@@ -240,7 +241,10 @@ export function InfoPanel({ state, summary }: { state: SessionState; summary: Se
             </span>
           </KV>
           <KV label={t("info.model")}>
-            <span>{modelLabel(summary, t)}</span>
+            <span className="inline">
+              <span>{modelLabel(summary, t)}</span>
+              {summary.fast === true ? <Chip tone="neutral">Fast</Chip> : null}
+            </span>
             {requested && resolved && requested !== resolved ? (
               <span className="kv-sub">{t("info.modelResolved", { requested, resolved })}</span>
             ) : model?.provider ? (
@@ -478,6 +482,8 @@ export function SummaryPanel({ state, summary }: { state: SessionState; summary:
           </>
         )}
       </Section>
+
+      <SpeedSection state={state} />
     </div>
   );
 }

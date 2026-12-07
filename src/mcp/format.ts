@@ -22,6 +22,7 @@ import type {
   ToolItem,
   Usage,
 } from "@shared/types";
+import { FAST_MARK, fastLines, harnessFast } from "./format-fast";
 import { questionItemLine, questionLines, questionSummary } from "./format-questions";
 import { directoryKey } from "./workspace";
 
@@ -74,9 +75,14 @@ function describeActivity(activity: Activity, now: number): string {
   }
 }
 
-export function modelText(model: ModelRef | undefined, effort: string | undefined): string {
+/**
+ * `fast` 是摘要里执行端实际回报的档位：只有 `true` 才在模型旁标 Fast。请求过 Fast、默认开着、回报的是标准档位（false）或还没回报（undefined），
+ * 都不标——这一行说的是“它现在用什么跑”，不是“我们想让它用什么跑”。
+ */
+export function modelText(model: ModelRef | undefined, effort: string | undefined, fast?: boolean): string {
   const resolved = model?.resolved ?? model?.requested;
   let text = resolved ?? "harness default";
+  if (fast === true) text += ` · ${FAST_MARK}`;
   if (model?.resolved && model.requested && model.requested !== model.resolved) text += ` (requested ${model.requested})`;
   if (effort) text += `, effort ${effort}`;
   return text;
@@ -115,6 +121,8 @@ function elapsedText(summary: SessionSummary, now: number): string | undefined {
 export interface RenderOptions {
   now?: number;
   panelUrl?: string;
+  /** 详细状态会单列模型与 Fast，简要回执在会话头部标出。 */
+  separateModelLine?: boolean;
 }
 
 /** 一行摘要里不含进度的部分：编号、执行端、标题与状态（批量读取要把进度拆成自己的几行）。 */
@@ -123,7 +131,8 @@ export function sessionHead(summary: SessionSummary, options: RenderOptions = {}
   const active = summary.phase === "running";
   const state = active ? `${PHASE_TEXT[summary.phase]} — ${describeActivity(summary.activity, now)}` : PHASE_TEXT[summary.phase];
   // 已归档的会话只是移出了默认视图，状态与记录都在、照常能读：状态后面标一笔，免得被当成仍在进行的工作或看漏。
-  return `• ${summary.id} [${harnessLabel(summary)}] "${summary.title}" — ${state}${summary.archivedAt ? " (archived)" : ""}`;
+  const model = summary.fast === true && !options.separateModelLine ? ` · ${modelText(summary.model, summary.effort, true)}` : "";
+  return `• ${summary.id} [${harnessLabel(summary)}${model}] "${summary.title}" — ${state}${summary.archivedAt ? " (archived)" : ""}`;
 }
 
 /** 一行摘要。 */
@@ -132,8 +141,11 @@ export function renderSessionLine(summary: SessionSummary, options: RenderOption
   return `${sessionHead(summary, options)}${progress ? ` · ${progress}` : ""}`;
 }
 
-/** 首字母大写拼不出品牌写法的执行端：DSH 是缩写，要全大写（隔离服务里走 MCP 实测时读到过“Dsh”）。 */
-const HARNESS_BRAND_NAMES: Partial<Record<string, string>> = { dsh: "DSH" };
+/**
+ * 首字母大写拼不出品牌写法的执行端：DSH 是缩写，要全大写（隔离服务里走 MCP 实测时读到过“Dsh”）；
+ * agy 是 Antigravity CLI 的命令名，界面与回执写产品名（宿主 Antigravity 是另一回事，见 origin.ts）。
+ */
+const HARNESS_BRAND_NAMES: Partial<Record<string, string>> = { dsh: "DSH", agy: "Antigravity CLI" };
 
 export function harnessLabel(summary: Pick<SessionSummary, "harness" | "runtime">): string {
   const name = HARNESS_BRAND_NAMES[summary.harness] ?? summary.harness.charAt(0).toUpperCase() + summary.harness.slice(1);
@@ -143,12 +155,12 @@ export function harnessLabel(summary: Pick<SessionSummary, "harness" | "runtime"
 /** 多行详情：状态、模型、访问级别、进度、最近输出与错误。 */
 export function renderSessionDetail(summary: SessionSummary, options: RenderOptions = {}): string {
   const now = options.now ?? Date.now();
-  const lines = [renderSessionLine(summary, options)];
+  const lines = [renderSessionLine(summary, { ...options, separateModelLine: true })];
   const add = (label: string, value: string | undefined): void => {
     if (value) lines.push(`    ${label}: ${value}`);
   };
 
-  add("model", modelText(summary.model, summary.effort));
+  add("model", modelText(summary.model, summary.effort, summary.fast));
   const enforcement = summary.accessEnforcement;
   add(
     "access",
@@ -325,6 +337,10 @@ export function renderHarness(info: HarnessInfo, choices: ModelChoices = resolve
       });
       if (efforts.length > 0) lines.push(`    efforts: ${efforts.join(" | ")}${leveled(models.slice(8)).length > 0 ? " | …" : ""}`);
     }
+    // Fast：当前策略、开放的支持模型与执行端的原话。放在模型块之外：没有开放模型（名单为空）时用户设的策略与“目录里有 Fast、只是没开放”照样要说；
+    // 完整目录里没有 Fast、用户也没设过策略的执行端（多数）一行也不加。
+    const fast = harnessFast(info, choices);
+    if (fast) lines.push(...fastLines(fast));
     const steer = info.capabilities.steer;
     const cap = (name: string, entry: { support: string; verification?: string | undefined }): string =>
       entry.support === "yes" ? `${name}${entry.verification === "live" ? "" : " (declared)"}` : entry.support === "partial" ? `${name} (partial)` : `no ${name}`;

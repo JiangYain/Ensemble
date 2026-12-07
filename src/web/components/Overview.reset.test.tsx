@@ -12,7 +12,7 @@ import { Overview } from "./Overview";
 
 /**
  * “重置节点布局”的另一半：经典的树放得下缩放、但外框是一条细长的竖串时，不回到树形（Overview.workspace.test.tsx 管“回到树形”那一半）。
- * 用户点的是“重新排列”，得到一条竖排到底的串，等于什么都没排。
+ * 用户点的是“重置节点布局”，若得到一条竖排到底的串，等于什么都没排。
  */
 
 const REPO = "C:\\Users\\alice\\Desktop\\Ensemble";
@@ -76,7 +76,10 @@ describe("Overview · 重置节点布局不会换回一条竖串", () => {
     });
     const zoom = engine.getCamera().k;
     expect(zoom).toBeCloseTo(0.335, 3);
-    act(() => engine.resetLayout());
+    // 点比例尺里的“重置节点布局”：没拖过节点、排布也没偏离规划，它照样常驻、照样可点（与直接调用引擎是同一件事）。
+    const reset = host.querySelector<HTMLButtonElement>('.canvas-scale button[aria-label="重置节点布局"]');
+    expect(reset, "没有任何东西可重排，“重置节点布局”也在比例尺里").not.toBeNull();
+    act(() => reset?.click());
 
     // 单列在 1168 × 608 里按 37.8% 就放得下，此刻放得下；但它是一条竖串，所以不回到树形：网格在这个缩放下同样放得下，缩放原样不动。
     expect(host.querySelector(".scene")?.hasAttribute("data-grid")).toBe(true);

@@ -1,0 +1,24 @@
+.version-panel { color: var(--text); }
+.version-brand {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-block: 0 28px;
+  border-block-end: 1px solid var(--line);
+}
+.version-brand img { flex: none; display: block; }
+.version-brand h4 { margin: 0; font: 500 34px/1.05 var(--serif); letter-spacing: -.035em; }
+.version-brand p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 6px 0 0; color: var(--text-2); font-size: 12px; }
+.version-brand strong { color: var(--text); font-weight: 500; }
+.version-source, .version-time, .version-copy-number { color: var(--text-3); }
+.version-release { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding-top: 24px; }
+.version-release h4, .version-installs h4 { margin: 0; font-size: 13px; font-weight: 560; }
+.version-number { display: block; margin-top: 6px; font-size: 16px; }
+.version-status, .version-time, .version-job { margin: 8px 0 0; line-height: 1.55; font-size: 13px; }
+.version-time { margin-top: 2px; font-size: 12px; }
+.version-installs { margin-top: 26px; padding-top: 20px; border-block-start: 1px solid var(--line); }
+.version-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.version-list li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; min-height: 40px; padding-block: 4px; font-size: 13px; }
+.version-list li + li { border-block-start: 1px solid var(--line); }
+.version-copy-number { margin-inline-start: auto; font-size: 12px; }
+.version-job { overflow-wrap: anywhere; }

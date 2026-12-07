@@ -48,6 +48,17 @@ describe("排布的不变量 · 所有用例", () => {
     each(laid, ({ entry, layout }) => expect(overlapsOf(layout), entry.name).toEqual([]));
   });
 
+  it("每个来源在其委派会话的左侧，窄屏和全部空间也一样", () => {
+    each(laid, ({ entry, layout }) => {
+      const nodes = new Map(layout.nodes.map((node) => [node.id, node]));
+      for (const edge of layout.edges) {
+        const from = nodes.get(edge.from)!;
+        const to = nodes.get(edge.to)!;
+        if (from.kind === "origin" && to.kind === "agent") expect(from.x + from.w, entry.name).toBeLessThan(to.x);
+      }
+    });
+  });
+
   it("所有位置与尺寸都是整数像素（半个像素会让卡片里的文字发虚、管线对不齐端口）", () => {
     each(laid, ({ entry, layout }) => {
       for (const node of layout.nodes) {
@@ -97,21 +108,22 @@ describe("排布的不变量 · 取景", () => {
   });
 
   it("外框的宽高比贴着取景区域（会话 ≥ 12 个时在 0.7 ~ 1/0.7 倍之内）；少数由树的深度撑宽的用例是已知例外，例外过期会红", () => {
-    // 这几个用例的树至少要占 4 列（来源卡 → 会话 → 子会话 → 孙会话），窄窗口 / 隐藏了单卡之后剩下的树把外框撑宽了：
-    // 数字是量出来的外框宽高比相对取景区域宽高比的倍数。
-    // LAYOUT2 之后的变动（数字都是量出来的，不是调出来的）：
-    // - 汇聚两条：d 同时跟随 c 与 b（r → a → b 是三层），规则要求 d 的列严格大于 b 的列，于是 r → a → b → d 这条链本身就要 4 列，
-    //   与“按 visible 收起”两条是同一个原因；
-    // - 窗口很矮两条（0.70、0.69）：取景区域只有 240px 高（4.5 : 1），小家族的子会话竖排成一列之后不能再摊成一行，外框比取景区域略高了一点点，
-    //   差的只有 0.01 ~ 0.02 的带宽；
-    // - “只有子树 · 宽屏”那条退出了例外：小家族竖排之后它回到了带宽之内（例外过期会红，所以必须去掉）。
+    // 左侧留给来源的一列、汇聚所需的深度和小家族的竖排都会限制可选宽高比。
     const exceptions = new Map<string, number>([
-      ["单卡加一棵深浅不一的子树 · 窄区域（紧凑模式）", 1.5],
-      ["按 visible 收起一部分单卡 · 窄区域（紧凑模式）", 1.94],
-      ["按 visible 收起一部分单卡 · 竖屏的窄窗口", 1.63],
-      ["按 visible 收起一部分单卡 · 窗口很矮", 0.7],
-      ["汇聚的会话被推到更右的列 · 窄区域（紧凑模式）", 1.94],
-      ["汇聚的会话被推到更右的列 · 竖屏的窄窗口", 1.63],
+      ["单卡加一棵深浅不一的子树 · 窄区域（紧凑模式）", 2.13],
+      ["单卡加一棵深浅不一的子树 · 竖屏的窄窗口", 1.79],
+      ["汇聚的会话被推到更右的列 · 窄区域（紧凑模式）", 2.85],
+      ["汇聚的会话被推到更右的列 · 竖屏的窄窗口", 2.40],
+      ["汇聚：另一个上级在别的来源块里 · 窄区域（紧凑模式）", 1.50],
+      ["被隐藏的来源只剩一张来源卡 · 窄区域（紧凑模式）", 2.13],
+      ["被隐藏的来源只剩一张来源卡 · 竖屏的窄窗口", 1.79],
+      ["按 visible 收起一部分单卡 · 窄区域（紧凑模式）", 2.85],
+      ["按 visible 收起一部分单卡 · 竖屏的窄窗口", 2.40],
+      ["按 visible 收起一部分单卡 · 窗口很矮", 0.70],
+      ["多棵中等的树加许多单卡 · 桌面 · 默认缩放上限", 1.61],
+      ["多棵中等的树加许多单卡 · 桌面 · 缩放上限 0.5", 1.61],
+      ["多棵中等的树加许多单卡 · 桌面 · 缩放上限 1.6", 1.61],
+      ["多棵中等的树加许多单卡 · 宽屏 · 画 Folder 与 Git 卡", 1.43],
       ["嵌套三层 · 窗口很矮", 0.69],
     ]);
     const seen = new Set<string>();
@@ -131,23 +143,23 @@ describe("排布的不变量 · 取景", () => {
     expect([...exceptions.keys()].filter((name) => !seen.has(name)), "例外里有不再走格点排布的用例").toEqual([]);
   });
 
-  /** 统一网格上限：同样多张 248×112 的卡、行列距都取 24，在取景区域里排成最合适的 c × r 网格能得到的缩放，封顶 100%（默认的缩放上限）。 */
+  /** 左侧留出来源卡及 24px 间距后，右侧等宽会话用 24px 行列距时的最佳缩放。 */
   const uniformBound = (count: number, area: Area): number => {
     let best = 0;
     for (let c = 1; c <= count; c++) {
       const r = Math.ceil(count / c);
-      best = Math.max(best, Math.min(1, area.w / (c * 248 + (c - 1) * 24), area.h / (r * 112 + (r - 1) * 24)));
+      best = Math.max(best, Math.min(1, area.w / (212 + c * (248 + 24)), area.h / (r * 112 + (r - 1) * 24)));
     }
     return best;
   };
 
-  it("只有单卡的画布：缩放（封顶 100%）不低于统一网格上限的 80%（规则网格的代价只有列距多出来的 8px 与来源卡那一格）", () => {
+  it("只有单卡的画布：缩放（封顶 100%）至少达到左侧来源布局理想缩放的 94%", () => {
     each(
       lattices.filter(({ entry, area }) => /^(7|24) 个单卡/.test(entry.name) && !isCompact(area)),
       ({ entry, layout, area }) => {
         const scale = Math.min(1, area!.w / layout.bounds.w, area!.h / layout.bounds.h);
-        const bound = uniformBound(layout.nodes.length, area!);
-        expect(scale / bound, `${entry.name}：缩放 ${(scale * 100).toFixed(0)}%，上限 ${(bound * 100).toFixed(0)}%`).toBeGreaterThanOrEqual(0.8);
+        const bound = uniformBound(agentsOf(layout).length, area!);
+        expect(scale / bound, `${entry.name}：缩放 ${(scale * 100).toFixed(0)}%，上限 ${(bound * 100).toFixed(0)}%`).toBeGreaterThanOrEqual(0.94);
       },
     );
   });

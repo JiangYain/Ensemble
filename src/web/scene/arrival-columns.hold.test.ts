@@ -19,7 +19,7 @@ const DESK = WINDOWS[0]!.area;
  * 桌面窗口（宽过高）里前几个到达时两种长法一样全，持平时看形状（LAYOUT8）：长出来的块更像取景区域的那一边，第 3 个就另起第二列；
  * 竖屏与窄区域里长一行本来就更像取景区域，仍往下接得更久。旧值（LAYOUT6，持平一律长一行）是 [6, 7, 5, 9, 6]，更早（LAYOUT3）是 [7, 7, 6, 13, 10]。
  */
-const FIRST_OVERFLOW = [3, 3, 3, 9, 6] as const;
+const FIRST_OVERFLOW = [3, 3, 3, 9, 9] as const;
 
 /** 同一份“1 → 60 个根会话逐个到达”只算一次：每个窗口一份，几个用例共用。 */
 const runs = new Map<string, ReturnType<typeof arrive>>();
@@ -121,19 +121,23 @@ describe("新列落在哪里（1440×900，取景区域 1088×710）", () => {
   });
 });
 
-describe("窄区域（紧凑模式，来源卡在上、根会话在下）", () => {
+describe("窄区域从左侧来源卡和一个根会话开始", () => {
   const compact = WINDOWS[4]!.area;
   const steps = arrive(roots(KEY, 20), optionsOf(compact));
 
-  it("第 6 个起另起一列：顶与第一个根会话对齐，之后的根会话接在这一列的下面；两列装满之后新的一行从最左起，两列并排往下长", () => {
-    const first = spot(steps[0]!, agent("r1"));
-    expect(spot(steps[5]!, agent("r6"))).toEqual({ x: 232, y: first.y });
-    expect(spot(steps[6]!, agent("r7"))).toEqual({ x: 232, y: first.y + 128 });
-    expect(spot(steps[7]!, agent("r8"))).toEqual({ x: 232, y: first.y + 256 });
-    // 旧：[5, 9, 2]（第二列一路长到 9 张、第三列才开）；现在第三列比并排长两行更难看全（窄区域只有 288 宽），两列各 8 张。
-    expect(shapeOf(steps[15]!), "16 个").toEqual([8, 8]);
-    expect(spot(steps[10]!, agent("r11")), "两列各 5 张之后：长一行，从最左一格起").toEqual({ x: 0, y: first.y + 5 * 128 });
-    expect(spot(steps[11]!, agent("r12"))).toEqual({ x: 232, y: first.y + 5 * 128 });
+  it("第 9 个另起一列并与第一列顶对齐，填满后新的一行从左到右", () => {
+    const first = agentsOf(steps[0]!)[0]!;
+    const origin = steps[0]!.nodes.find((n) => n.kind === "origin")!;
+    const right = first.x + first.w + 24;
+    const row = first.h + 24;
+    expect(origin.x + origin.w).toBeLessThan(first.x);
+    expect(shapeOf(steps[7]!)).toEqual([8]);
+    expect(spot(steps[8]!, agent("r9"))).toEqual({ x: right, y: first.y });
+    expect(spot(steps[9]!, agent("r10"))).toEqual({ x: right, y: first.y + row });
+    expect(spot(steps[10]!, agent("r11"))).toEqual({ x: right, y: first.y + 2 * row });
+    expect(shapeOf(steps[15]!)).toEqual([8, 8]);
+    expect(spot(steps[16]!, agent("r17"))).toEqual({ x: first.x, y: first.y + 8 * row });
+    expect(spot(steps[17]!, agent("r18"))).toEqual({ x: right, y: first.y + 8 * row });
   });
 
   it("列距是一格（一格的宽加间隙，格点的节距）：不再为子会话空出一整列", () => {
@@ -155,8 +159,9 @@ describe("取景的标记与缩放语义不变（相机怎么取景是引擎的�
     expect(zoom).toBeCloseTo(DESK.w / desk.bounds.w, 10);
     expect(zoom).toBeGreaterThanOrEqual(MIN_ZOOM);
 
-    const compact = arrive(roots(KEY, 20), optionsOf(WINDOWS[4]!.area)).at(-1)!;
-    expect(compact.grid).toBe(true);
+    const compact = arrive(roots(KEY, 20), optionsOf(WINDOWS[4]!.area), undefined, 7);
+    expect(compact[0]!.grid, "一次载入 7 个根会话采用紧凑格点").toBe(true);
+    expect(compact.at(-1)!.grid).toBe(true);
   });
 });
 
@@ -197,37 +202,38 @@ describe("取景区域很宽、只够几行高：持平时先横着长，高度�
   });
 });
 
-describe("规划只是在下面多了一张新卡时（规划平移给的位置空着、合法），这一列满了也照样另起", () => {
-  // 真实用法里规划与持有用同一份取景区域，规划会在“满”之前就把紧凑格点改排成两列、已有的卡被重排，平移这条路用不上；
-  // 这里把规划的区域拉得很高，规划便一直是一列的紧凑格点：每一步只多出一张在最下面的新卡、其余原封不动，平移给的落点既空着又合法。
-  // 持有的区域仍是窄区域，第 6 个到达时这一列已满——另起一列的判据得赢过规划的落点。去掉这条让位，第 6 个会落在第一列的最下面（0, 768）。
-  const compact = WINDOWS[4]!.area;
-  const tall = { w: compact.w, h: 3000 };
-  const plans = Array.from({ length: 16 }, (_, i) => layoutScene(roots(KEY, i + 1), optionsOf(tall)));
-  const plain = arrive(roots(KEY, 16), optionsOf(compact));
-  const stretched = arrive(roots(KEY, 16), optionsOf(tall), compact);
-  const pointsOf = (layout: (typeof plain)[number]): string[] => layout.nodes.map((n) => `${n.id}@${n.x},${n.y}`);
+describe("规划可以继续向右追加时，竖屏取景仍可让新卡改为另起一行", () => {
+  // 来源卡在最左侧居中，单行横向增长时来源卡也能留在原位，规划给新卡的格子始终可用。
+  const all = roots(KEY, 16);
+  const wide = optionsOf({ w: 3200, h: 144 });
+  const plans = all.slice(1).map((_, i) => layoutScene(all.slice(0, i + 2), wide));
+  const plain = arrive(all, wide, "none", 2);
+  const portrait = arrive(all, wide, WINDOWS[3]!.area, 2);
 
-  it("前提：规划每一步都只是在最下面多了一张、一列的格点", () => {
+  it("每份规划都只在同一行的最右边多一张卡，不给持有逻辑取景区域时原样沿用", () => {
+    const first = spot(plans[0]!, agent("r1"));
     plans.forEach((plan, i) => {
-      expect(plan.grid, `第 ${i + 1} 步规划是格点`).toBe(true);
-      expect(shapeOf(plan), `第 ${i + 1} 步规划的列`).toEqual([i + 1]);
+      expect(plan.grid).toBe(true);
+      expect(shapeOf(plan)).toEqual(Array.from({ length: i + 2 }, () => 1));
+      expect(spot(plan, agent(`r${i + 2}`))).toEqual({ x: first.x + (i + 1) * 280, y: first.y });
+      expect(moved(plan, plain[i]!)).toEqual([]);
       const before = plans[i - 1];
-      if (before) expect(moved(before, plan), `第 ${i + 1} 步规划没有重排已有的卡`).toEqual([]);
+      if (before) expect(moved(before, plan)).toEqual([]);
     });
   });
 
-  it("第 6 个起另起一列，每一步的落点与规划和持有用同一份窄区域时完全一样", () => {
-    const first = spot(stretched[0]!, agent("r1"));
-    expect(spot(stretched[4]!, agent("r5")), "第 5 个还接在下面").toEqual({ x: first.x, y: first.y + 4 * 128 });
-    expect(spot(stretched[5]!, agent("r6"))).toEqual({ x: 232, y: first.y });
-    expect(shapeOf(stretched[15]!), "旧：[5, 9, 2]").toEqual([8, 8]);
-    stretched.forEach((layout, i) => expect(pointsOf(layout), `第 ${i + 1} 步`).toEqual(pointsOf(plain[i]!)));
+  it("前两张与规划相同，第 3 张另起一行，第 4 张接在第二列", () => {
+    const first = spot(portrait[0]!, agent("r1"));
+    const second = spot(portrait[0]!, agent("r2"));
+    expect(moved(plans[0]!, portrait[0]!)).toEqual([]);
+    expect(spot(portrait[1]!, agent("r3"))).toEqual({ x: first.x, y: first.y + 136 });
+    expect(spot(portrait[2]!, agent("r4"))).toEqual({ x: second.x, y: first.y + 136 });
+    expect(shapeOf(portrait[2]!)).toEqual([2, 2]);
   });
 
   it("每一步已有的卡不动、没有重叠", () => {
-    stretched.forEach((layout, i) => {
-      const before = stretched[i - 1];
+    portrait.forEach((layout, i) => {
+      const before = portrait[i - 1];
       if (before) expect(moved(before, layout), `第 ${i + 1} 步`).toEqual([]);
       expect(overlapsOf(layout), `第 ${i + 1} 步`).toEqual([]);
     });

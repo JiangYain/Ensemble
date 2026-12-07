@@ -198,7 +198,14 @@ export class ClaudeEvents {
     const written = num(data?.["cache_creation_input_tokens"]);
     const cost = num(message["total_cost_usd"]);
     if (input === undefined && output === undefined && cached === undefined && written === undefined && cost === undefined) return undefined;
+    const hasInput = input !== undefined || cached !== undefined || written !== undefined;
     const inputTotal = (input ?? 0) + (cached ?? 0) + (written ?? 0);
-    return { inputTokens: inputTotal, outputTokens: output ?? 0, cachedTokens: cached ?? 0, totalTokens: inputTotal + (output ?? 0), ...(cost !== undefined ? { costUsd: cost } : {}) };
+    return {
+      ...(hasInput ? { inputTokens: inputTotal } : {}),
+      ...(output !== undefined ? { outputTokens: output } : {}),
+      ...(cached !== undefined ? { cachedTokens: cached } : {}),
+      ...(hasInput || output !== undefined ? { totalTokens: inputTotal + (output ?? 0) } : {}),
+      ...(cost !== undefined ? { costUsd: cost } : {}),
+    };
   }
 }

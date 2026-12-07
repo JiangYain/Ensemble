@@ -1,7 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { sliceHead } from "@shared/safe-slice";
 import type { SessionSummary } from "@shared/types";
 import { closeSwitcher, navigate, selectWorkspace, store } from "../lib/app";
+import { FLOAT_GAP, createLeaver, trackFloating, watchOutsideScroll } from "../lib/floating";
+import { originHostLabel } from "../lib/originText";
 import { useStore } from "../lib/store";
 import { dateMinute, isActivePhase, pathName } from "../lib/text";
 import { useLang, useT } from "../lib/useT";
@@ -33,6 +36,141 @@ function compactAge(iso: string, now: number, lang: "zh" | "en"): string {
   return `${Math.floor(days / 365)}y`;
 }
 
+const SCOPE_OPTIONS = ["all", "workspaces", "sessions"] as const;
+
+interface ScopeMenuProps {
+  /** 范围按钮：菜单锚在它下面，并门户进它所在对话框的 .overlay（不在面板里，不被面板的 overflow: hidden 裁掉）。 */
+  button: HTMLElement;
+  /** 当前选中的范围（单选）。 */
+  filter: SwitcherFilter;
+  onPick: (value: SwitcherFilter) => void;
+  /** 全局视图直达：由调用方关掉整个切换器并切换空间。 */
+  onGlobal: (kind: "active" | "all") => void;
+  /** 收起菜单；`restoreFocus` 为真时把焦点还给范围按钮。 */
+  onClose: (restoreFocus: boolean) => void;
+}
+
+/**
+ * 左上角范围下拉：门户到对话框的 `.overlay`，由 lib/floating.ts 按按钮与菜单的真实尺寸定位（间距 8、距可见视口四边 ≥ 16、放不下翻到上方、
+ * 仍放不下就限高并在菜单内部滚动），打开期间跟随窗口与按钮的变化。
+ * 键盘：↑ ↓ Home End 在五项之间移动；Esc 只收起菜单并把焦点还给范围按钮（不冒泡，整个切换器不关）；Tab 收起并还焦点。
+ * 点菜单之外的地方立即收起；菜单之外的列表等处发生滚动时淡出收起，菜单自己内部滚动保持打开；范围按钮被滚出可见区时同样淡出收起。
+ */
+function ScopeMenu({ button, filter, onPick, onGlobal, onClose }: ScopeMenuProps): ReactNode {
+  const t = useT();
+  const menuRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const leaver = useMemo(() => createLeaver(() => menuRef.current, () => closeRef.current(false)), []);
+
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    if (!menu) return;
+    let first = true;
+    return trackFloating({
+      reference: button,
+      floating: menu,
+      placement: "bottom-start",
+      gap: FLOAT_GAP,
+      onPosition: ({ hidden }) => {
+        if (hidden) {
+          leaver.leave();
+          return;
+        }
+        menu.setAttribute("data-ready", "");
+        // 限高之后选中的那一项可能落在滚动区之外：第一次落定时把焦点所在的那一项带进可见范围。
+        if (first) {
+          first = false;
+          const focused = document.activeElement;
+          if (focused instanceof HTMLElement && menu.contains(focused)) focused.scrollIntoView({ block: "nearest" });
+        }
+      },
+    });
+  }, [button, leaver]);
+
+  // 打开就把焦点交给当前选中的那一项（没有就第一项）：键盘从这里接着走。
+  useEffect(() => {
+    const menu = menuRef.current;
+    const target = menu?.querySelector<HTMLElement>('[aria-checked="true"]') ?? menu?.querySelector<HTMLElement>('[role^="menuitem"]');
+    target?.focus({ preventScroll: true });
+  }, []);
+
+  useEffect(() => {
+    const onPointerDown = (event: PointerEvent): void => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      // 点范围按钮自己交给按钮的点击去切换；点别处立即收起。
+      if (menuRef.current?.contains(target) || button.contains(target)) return;
+      closeRef.current(false);
+    };
+    const onBlur = (): void => closeRef.current(false);
+    document.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("blur", onBlur);
+    const stopScroll = watchOutsideScroll(() => menuRef.current, () => leaver.leave());
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("blur", onBlur);
+      stopScroll();
+      leaver.cancel();
+    };
+  }, [button, leaver]);
+
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "Escape" || event.key === "Tab") {
+      event.preventDefault();
+      event.stopPropagation();
+      onClose(true);
+      return;
+    }
+    const items = [...event.currentTarget.querySelectorAll<HTMLElement>('[role^="menuitem"]')];
+    if (items.length === 0) return;
+    const at = items.findIndex((item) => item === document.activeElement);
+    let next: number;
+    if (event.key === "ArrowDown") next = at < 0 ? 0 : (at + 1) % items.length;
+    else if (event.key === "ArrowUp") next = at < 0 ? items.length - 1 : (at - 1 + items.length) % items.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = items.length - 1;
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+    items[next]?.focus();
+  };
+
+  const labels: Record<SwitcherFilter, string> = {
+    all: t("switcher.scopeAll"),
+    workspaces: t("switcher.scopeWorkspaces"),
+    sessions: t("switcher.scopeSessions"),
+  };
+
+  return createPortal(
+    <div ref={menuRef} className="switcher-scope-menu" role="menu" onKeyDown={onKeyDown}>
+      {SCOPE_OPTIONS.map((value) => (
+        <button
+          key={value}
+          type="button"
+          role="menuitemradio"
+          aria-checked={filter === value}
+          className="switcher-scope-option"
+          data-active={filter === value ? "" : undefined}
+          onClick={() => onPick(value)}
+        >
+          <span>{labels[value]}</span>
+          {filter === value ? <Icon name="check" size={12} /> : null}
+        </button>
+      ))}
+      <div className="switcher-scope-sep" role="separator" />
+      <button type="button" role="menuitem" className="switcher-scope-option" onClick={() => onGlobal("active")}>
+        <span>{t("rail.active")}</span>
+      </button>
+      <button type="button" role="menuitem" className="switcher-scope-option" onClick={() => onGlobal("all")}>
+        <span>{t("rail.all")}</span>
+      </button>
+    </div>,
+    button.closest<HTMLElement>(".overlay") ?? document.body,
+  );
+}
+
 export interface QuickSwitcherProps {
   workspaces: readonly WorkspaceItem[];
   sessions: readonly SessionSummary[];
@@ -59,28 +197,31 @@ export function QuickSwitcher({ workspaces, sessions, currentScope, branches }: 
   const [activeIndex, setActiveIndex] = useState(0);
   const [openedAt, setOpenedAt] = useState(() => Date.now());
   const listRef = useRef<HTMLDivElement>(null);
-  const scopeMenuRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  // 范围按钮用状态存（回调 ref）：菜单要拿它当锚点，并按它找到所在的 .overlay。
+  const [scopeButton, setScopeButton] = useState<HTMLButtonElement | null>(null);
+  const scopeOpenRef = useRef(false);
+  scopeOpenRef.current = scopeMenuOpen;
 
   useEffect(() => {
+    // 打开与关闭都收起范围菜单：它门户在 .overlay 里，不随面板淡出，关闭的退出动画期间不能留着它。
+    setScopeMenuOpen(false);
     if (open) {
       setQuery("");
       setFilter("all");
       setActiveOnly(false);
-      setScopeMenuOpen(false);
       setActiveIndex(0);
       setOpenedAt(Date.now());
     }
   }, [open]);
 
-  // 点击下拉菜单之外时收起范围选择菜单。
-  useEffect(() => {
-    if (!scopeMenuOpen) return;
-    const onPointerDown = (event: PointerEvent): void => {
-      if (!scopeMenuRef.current?.contains(event.target as Node)) setScopeMenuOpen(false);
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, [scopeMenuOpen]);
+  const closeScope = useCallback(
+    (restoreFocus: boolean): void => {
+      setScopeMenuOpen(false);
+      if (restoreFocus) scopeButton?.focus();
+    },
+    [scopeButton],
+  );
 
   const rawEntries = useMemo(
     () =>
@@ -134,7 +275,8 @@ export function QuickSwitcher({ workspaces, sessions, currentScope, branches }: 
   const clampedIndex = entries.length === 0 ? -1 : Math.min(activeIndex, entries.length - 1);
 
   useEffect(() => {
-    if (!open || clampedIndex < 0) return;
+    // 范围菜单开着时不滚列表：滚动会被当成“菜单之外的滚动”而把菜单淡出收起。
+    if (!open || clampedIndex < 0 || scopeOpenRef.current) return;
     const item = listRef.current?.querySelector<HTMLElement>(`[data-sw-index="${clampedIndex}"]`);
     item?.scrollIntoView({ block: "nearest" });
   }, [open, clampedIndex]);
@@ -179,78 +321,53 @@ export function QuickSwitcher({ workspaces, sessions, currentScope, branches }: 
       <div
         className="switcher"
         onKeyDown={(event) => {
+          // 焦点还在范围按钮（或别处）而菜单开着时的 Esc：同样只收起菜单、焦点回范围按钮，不关整个切换器。
           if (event.key === "Escape" && scopeMenuOpen && !event.nativeEvent.isComposing) {
             event.stopPropagation();
             event.preventDefault();
-            setScopeMenuOpen(false);
+            closeScope(true);
           }
         }}
       >
         <div className="switcher-bar">
-          <div className="switcher-scope-wrap" ref={scopeMenuRef}>
+          <div className="switcher-scope-wrap">
             <button
+              ref={setScopeButton}
               type="button"
               className="switcher-scope"
               aria-haspopup="menu"
               aria-expanded={scopeMenuOpen}
               onClick={() => setScopeMenuOpen((v) => !v)}
+              onKeyDown={(event) => {
+                if ((event.key === "ArrowDown" || event.key === "ArrowUp") && !scopeMenuOpen && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  setScopeMenuOpen(true);
+                }
+              }}
             >
               <span>{filterLabel}</span>
               <Icon name="chevronDown" size={12} strokeWidth={2} />
             </button>
-            {scopeMenuOpen ? (
-              <div className="switcher-scope-menu" role="menu">
-                {(
-                  [
-                    ["all", t("switcher.scopeAll")],
-                    ["workspaces", t("switcher.scopeWorkspaces")],
-                    ["sessions", t("switcher.scopeSessions")],
-                  ] as const
-                ).map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={filter === value}
-                    className="switcher-scope-option"
-                    data-active={filter === value ? "" : undefined}
-                    onClick={() => {
-                      setFilter(value);
-                      setScopeMenuOpen(false);
-                    }}
-                  >
-                    <span>{label}</span>
-                    {filter === value ? <Icon name="check" size={12} /> : null}
-                  </button>
-                ))}
-                <div className="switcher-scope-sep" role="separator" />
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="switcher-scope-option"
-                  onClick={() => {
-                    closeSwitcher();
-                    selectWorkspace({ kind: "active" });
-                  }}
-                >
-                  <span>{t("rail.active")}</span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="switcher-scope-option"
-                  onClick={() => {
-                    closeSwitcher();
-                    selectWorkspace({ kind: "all" });
-                  }}
-                >
-                  <span>{t("rail.all")}</span>
-                </button>
-              </div>
+            {scopeMenuOpen && scopeButton ? (
+              <ScopeMenu
+                button={scopeButton}
+                filter={filter}
+                onPick={(value) => {
+                  setFilter(value);
+                  setScopeMenuOpen(false);
+                  inputRef.current?.focus();
+                }}
+                onGlobal={(kind) => {
+                  closeSwitcher();
+                  selectWorkspace({ kind });
+                }}
+                onClose={closeScope}
+              />
             ) : null}
           </div>
 
           <input
+            ref={inputRef}
             type="text"
             className="switcher-input"
             value={query}
@@ -288,13 +405,14 @@ export function QuickSwitcher({ workspaces, sessions, currentScope, branches }: 
               if (entry.kind === "workspace") {
                 const { item } = entry;
                 // 单行列表右侧已紧跟目录名：无宿主标题时改用“宿主 · 短会话标识或首次委派时刻”，避免同目录多个历史对话全部重名且重复目录名。
+                const hostName = originHostLabel(item.origin);
                 const title = item.hostTitle
                   ? item.hostTitle
                   : item.origin.kind === "user"
                     ? `${t("origin.user")} · ${dateMinute(item.startedAt, lang, true)}`
                     : item.origin.sessionRef?.id
-                      ? `${item.origin.hostLabel} · ${sliceHead(item.origin.sessionRef.id, 8)}`
-                      : `${item.origin.hostLabel} · ${dateMinute(item.startedAt, lang, true)}`;
+                      ? `${hostName} · ${sliceHead(item.origin.sessionRef.id, 8)}`
+                      : `${hostName} · ${dateMinute(item.startedAt, lang, true)}`;
                 const dir = item.workspace ? pathName(item.workspace) : undefined;
                 const age = compactAge(item.latestAt, openedAt, lang);
                 return (

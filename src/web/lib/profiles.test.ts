@@ -24,6 +24,7 @@ import {
   specFrom,
   withAccess,
   withEffort,
+  withFast,
   withHarness,
   withModel,
   type RoleFields,
@@ -109,6 +110,20 @@ describe("字段联动", () => {
   it("换成同一个模型什么也不变；执行端未知时没有档位可保留", () => {
     expect(withModel(full, info(), "m-big")).toStrictEqual(full);
     expect(withModel(full, undefined, "m-fast")).toStrictEqual({ harness: "codex", model: "m-fast", access: "read_only" });
+  });
+
+  it("keeps fixed Fast selections on supported model changes and clears them on other models or harnesses", () => {
+    const codex = info("codex", { models: MODELS.map((model) => ({ ...model, supportsFast: model.id !== "m-plain" })) });
+    for (const fast of [false, true]) {
+      const role = withFast({ harness: "codex", model: "m-big" }, fast);
+      expect(specFrom(role)?.fast).toBe(fast);
+      expect(sameFields(role, withFast(role, undefined))).toBe(false);
+      expect(withModel(role, codex, "m-fast").fast).toBe(fast);
+      expect(withModel(role, codex, undefined).fast).toBe(fast);
+      expect(withModel(role, codex, "m-plain")).not.toHaveProperty("fast");
+      expect(withHarness(role, "pi")).not.toHaveProperty("fast");
+      expect(withFast(role, undefined)).not.toHaveProperty("fast");
+    }
   });
 
   it("推理强度与访问权限：给了就覆盖，undefined 就是“默认”（去掉这一项）", () => {

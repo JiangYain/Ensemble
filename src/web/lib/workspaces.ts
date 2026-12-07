@@ -2,6 +2,7 @@ import { sliceHead } from "@shared/safe-slice";
 import type { OriginSummary, SessionId, SessionSummary } from "@shared/types";
 import type { Lang, TFunction } from "./i18n";
 import { rootOriginKeys } from "./originCollapse";
+import { originHostLabel } from "./originText";
 import { dateMinute, isActivePhase, pathName } from "./text";
 import { filterWorking } from "./workFilter";
 
@@ -74,12 +75,22 @@ function activityTime(session: SessionSummary): string {
   return session.updatedAt || session.createdAt;
 }
 
+export function isActiveWorkspace(item: WorkspaceItem): boolean {
+  return item.working > 0 || item.attention > 0;
+}
+
+function newestWorkspaceFirst(a: WorkspaceItem, b: WorkspaceItem, field: "startedAt" | "latestAt"): number {
+  if (a[field] !== b[field]) return a[field] > b[field] ? -1 : 1;
+  return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+}
+
 /**
  * 把全部会话按根来源（Main Agent）聚合成有序的工作空间列表。
  *
  * 归属规则与画布（layout-model.ts 的 treeShape）及折叠（originCollapse.ts）完全一致：
  * 嵌套子会话跟随根会话归到同一个 Main Agent，不会单独冒出一条假来源；
- * 排序优先展示“正在运行 → 待命 → 有值得留意 → 最近活跃”，让用户一眼看到眼下正在发生的事。
+ * 进行中的来源按首次委派时间从新到旧排列。流式输出、运行数量和提醒只更新行内容。
+ * 其余来源按最近活动时间排列，供侧栏的“最近”和“更早”使用。
  */
 export function buildWorkspaces(sessions: readonly SessionSummary[]): WorkspaceItem[] {
   if (sessions.length === 0) return [];
@@ -176,12 +187,9 @@ export function buildWorkspaces(sessions: readonly SessionSummary[]): WorkspaceI
   }
 
   items.sort((a, b) => {
-    const rank = (item: WorkspaceItem): number =>
-      item.running > 0 ? 3 : item.attention > 0 ? 2 : item.working > 0 ? 1 : 0;
-    const diff = rank(b) - rank(a);
-    if (diff !== 0) return diff;
-    if (a.latestAt !== b.latestAt) return a.latestAt > b.latestAt ? -1 : 1;
-    return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+    const active = isActiveWorkspace(a);
+    if (active !== isActiveWorkspace(b)) return active ? -1 : 1;
+    return newestWorkspaceFirst(a, b, active ? "startedAt" : "latestAt");
   });
 
   return items;
@@ -191,7 +199,7 @@ export function buildWorkspaces(sessions: readonly SessionSummary[]): WorkspaceI
  * 为概览解析当前生效的工作空间：
  * 1. URL 显式指定了有效空间时，尊重 URL；
  * 2. 否则回到本浏览器上次查看的有效空间；
- * 3. 首次打开且有会话时，直接进入排在第一位的 Main Agent（最活跃或最近更新）的独立画布，不再把所有历史塞进一张图；
+ * 3. 首次打开且有会话时，进入侧栏排在第一位的 Main Agent 的独立画布；
  * 4. 没有任何会话时退回 `all`（显示空画布引导）。
  */
 export function resolveWorkspace(
@@ -239,10 +247,11 @@ export function originKeyOfSession(sessions: readonly SessionSummary[], sessionI
 export function workspaceDisplayTitle(item: WorkspaceItem, t: TFunction): string {
   if (item.hostTitle) return item.hostTitle;
   if (item.origin.kind === "user") return t("origin.user");
+  const hostName = originHostLabel(item.origin);
   const ref = item.origin.sessionRef?.id;
-  if (ref) return `${item.origin.hostLabel} · ${sliceHead(ref, 8)}`;
-  if (item.workspace) return `${item.origin.hostLabel} · ${pathName(item.workspace)}`;
-  return item.origin.hostLabel;
+  if (ref) return `${hostName} · ${sliceHead(ref, 8)}`;
+  if (item.workspace) return `${hostName} · ${pathName(item.workspace)}`;
+  return hostName;
 }
 
 /**
@@ -287,6 +296,10 @@ export type SwitcherEntry =
   | { kind: "workspace"; id: string; item: WorkspaceItem; recent: boolean }
   | { kind: "view"; id: string; scope: { kind: "active" } | { kind: "all" } }
   | { kind: "session"; id: string; session: SessionSummary; workspaceTitle?: string };
+
+function switcherRank(item: WorkspaceItem): number {
+  return item.running > 0 ? 3 : item.attention > 0 ? 2 : item.working > 0 ? 1 : 0;
+}
 
 /**
  * 构建快速切换器（⌘K）的候选条目：
@@ -333,7 +346,7 @@ export function buildSwitcherEntries(options: {
         return ra - rb;
       }
     }
-    return 0; // 保持 buildWorkspaces 的活跃与时间序
+    return switcherRank(b) - switcherRank(a) || newestWorkspaceFirst(a, b, "latestAt");
   });
 
   const out: SwitcherEntry[] = [];

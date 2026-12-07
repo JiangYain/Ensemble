@@ -7,13 +7,10 @@ import { useStore } from "../lib/store";
 import { useT } from "../lib/useT";
 import type { NodeContextRequest, SceneEngine } from "../scene/engine";
 import { agentNodeId } from "../scene/layout";
-import { MenuPopup } from "./Menu";
+import { MENU_KEYBOARD_INSET, MenuPopup } from "./Menu";
 import { originKeyOfNode, originMenuEntries } from "./originMenu";
 import { selectionMenuEntries } from "./selectionMenu";
 import { nodeMenuItems } from "./sessionActions";
-
-/** 键盘打开时没有可靠的指针位置：菜单放在节点左上角往里各缩进这么多。 */
-const KEYBOARD_INSET = 14;
 
 /** `agentNodeId` 的逆运算：不是会话节点（来源、Git、Folder……）返回 undefined。 */
 export function sessionIdOfNode(nodeId: string): string | undefined {
@@ -79,7 +76,7 @@ export function NodeContextMenu({ engine }: { engine: SceneEngine }): ReactNode 
         const rect = request.el.getBoundingClientRect();
         sequence.current += 1;
         setAnnouncement("");
-        setMenu({ seq: sequence.current, request, at: request.point ?? { x: rect.left + KEYBOARD_INSET, y: rect.top + KEYBOARD_INSET } });
+        setMenu({ seq: sequence.current, request, at: request.point ?? { x: rect.left + MENU_KEYBOARD_INSET, y: rect.top + MENU_KEYBOARD_INSET } });
         return true;
       }),
     [engine],
@@ -108,7 +105,8 @@ export function NodeContextMenu({ engine }: { engine: SceneEngine }): ReactNode 
   let popup: ReactNode = null;
   if (menu) {
     const { request } = menu;
-    const anchor = { kind: "point", x: menu.at.x, y: menu.at.y } as const;
+    // 点锚关联它所在的节点：节点随画布相机缩放、平移时菜单跟着走，节点被页头、比例尺盖住或滚出画布时菜单淡出。
+    const anchor = { kind: "point", x: menu.at.x, y: menu.at.y, context: request.el } as const;
     if (request.scope === "node" && nodeOriginKey !== undefined) {
       const entries = originMenuEntries({ key: nodeOriginKey, sessions: Object.values(sessions), collapsed: collapsedOrigins, t, announce: setAnnouncement, archiveSupported });
       if (entries) {

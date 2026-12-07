@@ -48,6 +48,7 @@ const HOSTS: { pattern: RegExp; host: OriginHost; label: string }[] = [
   { pattern: /cursor/i, host: "cursor", label: "Cursor" },
   { pattern: /claude/i, host: "claude", label: "Claude" },
   { pattern: /(^|[^a-z])pi([^a-z]|$)|pi-coding|pi-mono/i, host: "pi", label: "Pi" },
+  { pattern: /antigravity|\bagy\b/i, host: "antigravity", label: "Antigravity" },
   { pattern: /vscode|visual studio code|copilot/i, host: "vscode", label: "VS Code" },
 ];
 
@@ -56,6 +57,7 @@ const HOST_LABELS: Record<OriginHost, string> = {
   cursor: "Cursor",
   claude: "Claude",
   pi: "Pi",
+  antigravity: "Antigravity",
   vscode: "VS Code",
   console: "Ensemble",
   unknown: "MCP client",
@@ -68,6 +70,8 @@ const HOST_LABELS: Record<OriginHost, string> = {
  * 值等于 claude 自己报告的 session_id，也等于 ~/.claude/projects 下记录文件的文件名。
  * 同一次实测里 Pi 1.5.2 交给 MCP 进程的环境没有任何会话标识（PI_SESSION_ID 只给它的 shell 工具），
  * 所以 Pi 没有对应的一行。
+ * ANTIGRAVITY_CONVERSATION_ID 于 2026-11-29 在 Antigravity 桌面端命令环境实测存在（值为对话 UUID）；
+ * 桌面端的全局 MCP 服务由 Language Server 跨对话共用，若进程环境未带它则落回 Agent 自报的 conversationId。
  */
 const ENV_HINTS: { name: string; host: OriginHost; kind: SessionRef["kind"] }[] = [
   { name: "CODEX_THREAD_ID", host: "codex", kind: "thread" },
@@ -75,9 +79,14 @@ const ENV_HINTS: { name: string; host: OriginHost; kind: SessionRef["kind"] }[] 
   { name: "CURSOR_CONVERSATION_ID", host: "cursor", kind: "conversation" },
   { name: "CURSOR_SESSION_ID", host: "cursor", kind: "session" },
   { name: "CLAUDE_CODE_SESSION_ID", host: "claude", kind: "session" },
+  { name: "ANTIGRAVITY_CONVERSATION_ID", host: "antigravity", kind: "conversation" },
 ];
 
-const ID_KEY = /^(?:x-)?(?:(codex|cursor|claude)[-_.]?)?(session|thread|conversation)[-_.]?id$/i;
+/**
+ * 识别请求 _meta 里的会话标识键名（含 Antigravity 桌面端实测发送的 `antigravity.google/conversation_id`；
+ * 注意排除 `antigravity.google/root_conversation_id`，避免子代理被归并到父对话名下）。
+ */
+const ID_KEY = /^(?:x-)?(?:(codex|cursor|claude|antigravity)(?:\.google\/|[-_.]))?(session|thread|conversation)[-_.]?id$/i;
 /** 宿主把一整段元数据放在一个键里（例如 Codex 的 x-codex-turn-metadata），值可能是对象或 JSON 字符串。 */
 const CONTAINER_KEY = /metadata$/i;
 
@@ -120,7 +129,7 @@ interface MetaClue {
   via: string;
 }
 
-const HOST_WORD = /(codex|cursor|claude)/i;
+const HOST_WORD = /(codex|cursor|claude|antigravity)/i;
 
 function scan(record: Record<string, unknown>, path: string, depth: number, out: MetaClue[], hostHint?: OriginHost): void {
   for (const [key, value] of Object.entries(record)) {
@@ -252,7 +261,7 @@ function folderPathsClue(value: string | undefined): { entries: number } | null 
  */
 export function describeClues(input: Pick<OriginInput, "clientInfo" | "meta" | "env" | "declaredConversationId">): Record<string, unknown> {
   const envNames = Object.keys(input.env)
-    .filter((name) => /codex|cursor|claude|session|thread|conversation|agent|mcp|vscode/i.test(name))
+    .filter((name) => /codex|cursor|claude|antigravity|agy|session|thread|conversation|agent|mcp|vscode/i.test(name))
     .sort();
   return {
     clientInfo: input.clientInfo ?? null,

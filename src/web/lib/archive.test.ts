@@ -85,14 +85,15 @@ describe("归档的动作", () => {
   });
 
   describe("blockedText：不能归档时的真实原因", () => {
-    it("三种原因，数字来自摘要里的事实；英文按单复数选词", () => {
+    it("两种原因（在工作、消息未确认），数字来自摘要里的事实；待命不是原因；英文按单复数选词", () => {
       const zh = bindT("zh");
       expect(blockedText({ reason: "working", n: 2 }, zh)).toBe("还有 2 个会话在工作，等它们结束后才能归档");
-      expect(blockedText({ reason: "idle", n: 1 }, zh)).toBe("还有 1 个会话在待命（还开着，不算已结束），关闭后才能归档");
       expect(blockedText({ reason: "pending", n: 3 }, zh)).toBe("还有 3 个会话的消息没有被确认，处理完才能归档");
       const en = bindT("en");
       expect(blockedText({ reason: "working", n: 1 }, en)).toBe("1 session is still working; archive once it has finished");
       expect(blockedText({ reason: "working", n: 3 }, en)).toBe("3 sessions are still working; archive once they have finished");
+      expect(blockedText({ reason: "pending", n: 1 }, en)).toBe("1 session has unconfirmed messages; archive once that is settled");
+      expect(blockedText({ reason: "pending", n: 2 }, en)).toBe("2 sessions have unconfirmed messages; archive once those are settled");
     });
   });
 
@@ -149,12 +150,18 @@ describe("归档的动作", () => {
       expect(last().text).toBe("已归档 1 个会话；另有 1 个会话还在工作，没有归档");
 
       stubApi(() => ({ body: { changed: ["a"], skipped: [] } }));
-      await archiveSessions(["a"], { reason: "idle", n: 1 });
-      expect(last().text).toBe("已归档 1 个会话；另有 1 个会话在待命，没有归档");
-
-      stubApi(() => ({ body: { changed: ["a"], skipped: [] } }));
       await archiveSessions(["a"], { reason: "pending", n: 2 });
       expect(last().text).toBe("已归档 1 个会话；另有 2 个会话的消息没有被确认，没有归档");
+    });
+
+    it("待命（ready）的会话照常归档：提示里没有“在待命，没有归档”这类尾巴，会话自己的状态不动（等服务端推送）", async () => {
+      store.set({ sessions: { a: summary("a", { phase: "ready" }) } });
+      const calls = stubApi(() => ({ body: { changed: ["a"], skipped: [] } }));
+      await archiveSessions(["a"]);
+      expect(calls).toEqual([{ method: "POST", path: "/api/sessions/archive", body: { ids: ["a"] } }]);
+      expect(last()).toMatchObject({ tone: "success", text: "已归档 1 个会话" });
+      expect(store.get().sessions["a"]).toMatchObject({ phase: "ready" });
+      expect(store.get().sessions["a"]?.archivedAt).toBeUndefined();
     });
 
     it("一个都没归档：照实说原因（还没结束 / 找不到 / 本来就已归档），不给“撤销”", async () => {

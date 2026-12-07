@@ -107,17 +107,17 @@ describe("真实画布 · 排布", () => {
     }
   });
 
-  it("没有一张画布排成一条竖串：列数不少于 4（71e659dc 的 7 个单卡是 3 列加居中的来源卡，数列数时来源卡占一个横坐标）", () => {
+  it("来源右侧的会话分多列，大画布至少占四列", () => {
     for (const canvas of REAL_CANVASES) {
       for (const [window, area] of WINDOWS) {
         const layout = layoutOf(canvas, area);
         const columns = new Set(layout.nodes.map((node) => node.x)).size;
-        expect(columns, label(canvas, window)).toBeGreaterThanOrEqual(4);
+        expect(columns, label(canvas, window)).toBeGreaterThanOrEqual(canvas.name === "71e659dc" ? 3 : 4);
       }
     }
   });
 
-  it("71e659dc（只有 7 个根会话）保持原来的样子：来源卡居中在最上面，7 个会话排成三列、每列 3 + 2 + 2 张（与改版前的截图一致），三种窗口下都是 100% 缩放", () => {
+  it("7 个根会话在来源右侧均匀分成两列，三种窗口下都保持 100% 缩放", () => {
     const canvas = REAL_CANVASES.find((candidate) => candidate.name === "71e659dc")!;
     for (const [window, area] of WINDOWS) {
       const layout = layoutOf(canvas, area);
@@ -125,11 +125,9 @@ describe("真实画布 · 排布", () => {
       const agents = layout.nodes.filter((node) => node.kind === "agent");
       const perColumn = new Map<number, number>();
       for (const agent of agents) perColumn.set(agent.x, (perColumn.get(agent.x) ?? 0) + 1);
-      expect([...perColumn].sort((a, b) => a[0] - b[0]).map(([, count]) => count), window).toEqual([3, 2, 2]);
-      expect(Math.min(...agents.map((agent) => agent.y)) - origin.y, window).toBe(136);
+      expect([...perColumn].sort((a, b) => a[0] - b[0]).map(([, count]) => count), window).toEqual([4, 3]);
       const left = Math.min(...agents.map((agent) => agent.x));
-      const right = Math.max(...agents.map((agent) => agent.x + agent.w));
-      expect(origin.x + origin.w / 2, window).toBe((left + right) / 2);
+      expect(origin.x + origin.w, window).toBeLessThan(left);
       expect(layout.fitAll, window).toBeUndefined();
     }
   });

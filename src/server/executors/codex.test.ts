@@ -4,7 +4,7 @@ import { USER, testMeta } from "@shared/testing";
 import type { ReasoningItem } from "@shared/types";
 import { silentLogger } from "../logger";
 import { shutdownTrackedEnvs, stateOf, until } from "../testing";
-import { WAIT, assistants, completed, delegate, diagnostics, setup, tools, type LogLine } from "./codex.fixtures";
+import { WAIT, assistants, completed, delegate, diagnostics, setup, tools } from "./codex.fixtures";
 
 /**
  * Codex 适配器对着忠实的假 app-server 的主线用例：一次完整的回合、模型与推理档位、访问级别与沙箱、运行中纠偏与取消、失败的归类。
@@ -12,9 +12,6 @@ import { WAIT, assistants, completed, delegate, diagnostics, setup, tools, type 
  */
 
 afterEach(shutdownTrackedEnvs);
-
-/** 真正的会话进程带着 ENSEMBLE_PARENT_SESSION 启动；探测进程没有。 */
-const launchOf = (lines: LogLine[]): LogLine | undefined => lines.find((line) => line.argv && line.parent);
 
 describe("Codex adapter against a faithful fake app-server", () => {
   it("maps a full turn: reasoning summary, phases, shell, patches and per-run usage", async () => {
@@ -71,7 +68,8 @@ describe("Codex adapter against a faithful fake app-server", () => {
 
     // 启动参数与握手：只传 app-server；客户端身份与屏蔽的高流量通知；父会话信息写入环境。
     const lines = log();
-    const launch = launchOf(lines);
+    // 探测在临时目录执行，也可能继承运行测试的外层会话标识。按本次真正的工作目录找到启动记录，再核对父会话。
+    const launch = lines.find((line) => line.argv && line.cwd === state.meta.cwd);
     expect(launch?.argv).toEqual(["app-server"]);
     expect(launch?.parent).toBe(sessionId);
     expect(launch?.depth).toBe("0");
@@ -88,6 +86,7 @@ describe("Codex adapter against a faithful fake app-server", () => {
       model: "fake-default",
       ephemeral: false,
       serviceName: "ensemble",
+      serviceTier: "default",
     });
     expect(requests("thread/name/set")[0]).toMatchObject({ threadId: "thr-fake-1", name: expect.stringContaining("Ensemble · ") });
 
@@ -97,6 +96,7 @@ describe("Codex adapter against a faithful fake app-server", () => {
       clientUserMessageId: messageId,
       model: "fake-default",
       summary: "auto",
+      serviceTier: "default",
       input: [{ type: "text", text: expect.stringContaining("Do the thing") }],
     });
     expect(turnStart).not.toHaveProperty("effort");

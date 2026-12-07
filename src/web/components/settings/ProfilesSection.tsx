@@ -17,20 +17,22 @@ import {
   profilesSupported,
   removeRole,
   renameRole,
+  roleSupportsFast,
   sameFields,
   saveRole,
   specFrom,
   withAccess,
   withEffort,
+  withFast,
   withHarness,
   withModel,
-  type PickOption,
   type RoleFields,
 } from "../../lib/profiles";
 import { useStore } from "../../lib/store";
 import { useT } from "../../lib/useT";
 import { Icon } from "../Icons";
 import { IconButton } from "../ui";
+import { FieldSelect } from "./FieldSelect";
 
 /** 导航项下面的小字：有几个角色此刻能用。没有角色（或角色读不出来）时不写；连着的服务没有角色功能时如实写“不可用”，不写“0 个角色”。 */
 export function profilesSummary(state: AppState, t: TFunction): string | undefined {
@@ -39,40 +41,6 @@ export function profilesSummary(state: AppState, t: TFunction): string | undefin
   if (unavailable || entries.length === 0) return undefined;
   const ready = entries.filter((entry) => checkProfile(entry, state.harnesses.find((info) => info.id === entry.harness)).usable).length;
   return t("settings.profiles.summary", { ready, total: entries.length });
-}
-
-/** 选项文字超过这个长度才挂悬停提示：下拉框很窄，长的模型名会被截断，短的不需要把同一个词再说一遍。 */
-const TIP_FROM = 14;
-
-interface FieldSelectProps {
-  field: "harness" | "model" | "effort" | "access";
-  caption: string;
-  /** 这一行的角色名，只给读屏用（“模型（verify）”）。 */
-  roleName: string;
-  value: string;
-  options: readonly PickOption[];
-  disabled?: boolean;
-  onPick: (value: string) => void;
-}
-
-/** 一个下拉框。用原生 select：键盘、读屏、移动端都是现成的，样式在 profiles.css 里按设置窗口的发丝线体系画。 */
-function FieldSelect({ field, caption, roleName, value, options, disabled, onPick }: FieldSelectProps): ReactNode {
-  const t = useT();
-  const shown = options.find((option) => option.value === value)?.label;
-  return (
-    <label className="prof-field" data-field={field}>
-      <span className="prof-cap">{caption}</span>
-      <span className="prof-pick" data-tip={shown !== undefined && shown.length > TIP_FROM ? shown : undefined}>
-        <select value={value} disabled={disabled} aria-label={t("profiles.fieldFor", { field: caption, name: roleName })} onChange={(event) => onPick(event.currentTarget.value)}>
-          {options.map((option) => (
-            <option key={option.value} value={option.value} disabled={option.disabled}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-      </span>
-    </label>
-  );
 }
 
 interface RowProps {
@@ -215,6 +183,7 @@ function RoleRow({ entry, others, harnesses, onRemove, onClaim, onRelease, onSav
   };
 
   const levels = effortLevels(info, fields.model).levels;
+  const supportsFast = roleSupportsFast(info, fields.model);
   const usable = check?.usable === true;
 
   return (
@@ -267,6 +236,19 @@ function RoleRow({ entry, others, harnesses, onRemove, onClaim, onRelease, onSav
           options={effortOptions(info, fields.model, fields.effort, t)}
           disabled={!editable || info === undefined || (levels.length === 0 && fields.effort === undefined)}
           onPick={(value) => change(withEffort(fields, value === DEFAULT_VALUE ? undefined : value))}
+        />
+        <FieldSelect
+          field="fast"
+          caption={t("harness.fast")}
+          roleName={roleName}
+          value={fields.fast === undefined ? DEFAULT_VALUE : String(fields.fast)}
+          options={[
+            { value: DEFAULT_VALUE, label: t("harness.default") },
+            { value: "false", label: t("profiles.standard") },
+            { value: "true", label: t("harness.fast"), disabled: !supportsFast || info?.fastMode === "disabled" },
+          ]}
+          disabled={!editable || (!supportsFast && fields.fast === undefined)}
+          onPick={(value) => change(withFast(fields, value === DEFAULT_VALUE ? undefined : value === "true"))}
         />
         <FieldSelect
           field="access"
@@ -390,6 +372,7 @@ export function ProfilesSection(): ReactNode {
                 <span>{t("info.harness")}</span>
                 <span>{t("info.model")}</span>
                 <span>{t("info.effort")}</span>
+                <span>{t("harness.fast")}</span>
                 <span>{t("info.access")}</span>
               </div>
               {/* 一个数组：草稿落成角色时，这一行从“草稿”变成“角色”，只有在同一个数组里按 key 对上，React 才会沿用同一个组件（否则会重新挂载，丢掉焦点）。 */}

@@ -8,30 +8,33 @@ import { MODELS, harness, installRig } from "./executors.rig";
 describe("设置 · 执行端：主 Agent 可选的模型", () => {
   const { pending, calls, stats, show, rows, rowOf, moreOf, marks, tick, bulk, count, settle, type } = installRig();
 
-  it("列出目录里的全部模型，勾选状态来自已保存的名单；没有限制时全部是勾上的", () => {
-    show(harness({ allowedModels: ["m-b"] }));
-    expect(marks()).toEqual(["Alpha:off", "Beta:on", "Gamma:off"]);
-    expect(count()).toBe("1 / 3");
-
+  it("每次展开时已勾选的模型排在前面，同组沿用目录顺序", () => {
     show(harness());
     expect(marks()).toEqual(["Alpha:on", "Beta:on", "Gamma:on"]);
     expect(count()).toBe("3 / 3");
+
+    const toggle = document.body.querySelector<HTMLButtonElement>(".mcfg-section .section-toggle")!;
+    act(() => toggle.click());
+    show(harness({ allowedModels: ["m-c", "m-b"] }));
+    act(() => toggle.click());
+    expect(marks()).toEqual(["Beta:on", "Gamma:on", "Alpha:off"]);
+    expect(count()).toBe("2 / 3");
   });
 
   it("逐项勾满仍保存精确名单，只有点全部开放才解除限制", async () => {
     show(harness({ allowedModels: ["m-b"] }));
     tick("Alpha");
-    expect(marks()).toEqual(["Alpha:on", "Beta:on", "Gamma:off"]);
+    expect(marks()).toEqual(["Beta:on", "Alpha:on", "Gamma:off"]);
     expect(calls).toEqual([["m-a", "m-b"]]);
     await settle();
-    expect(marks()).toEqual(["Alpha:on", "Beta:on", "Gamma:off"]);
+    expect(marks()).toEqual(["Beta:on", "Alpha:on", "Gamma:off"]);
     expect(store.get().harnesses[0]?.allowedModels).toEqual(["m-a", "m-b"]);
 
     tick("Gamma");
     await settle();
     expect(calls).toEqual([["m-a", "m-b"], ["m-a", "m-b", "m-c"]]);
     expect(store.get().harnesses[0]?.allowedModels).toEqual(["m-a", "m-b", "m-c"]);
-    expect(marks()).toEqual(["Alpha:on", "Beta:on", "Gamma:on"]);
+    expect(marks()).toEqual(["Beta:on", "Alpha:on", "Gamma:on"]);
     expect(count()).toBe("3 / 3");
 
     act(() => bulk("全部开放").click());
@@ -59,18 +62,18 @@ describe("设置 · 执行端：主 Agent 可选的模型", () => {
     show(harness({ allowedModels: ["m-b"] }));
     tick("Alpha");
     tick("Gamma");
-    expect(marks()).toEqual(["Alpha:on", "Beta:on", "Gamma:on"]);
+    expect(marks()).toEqual(["Beta:on", "Alpha:on", "Gamma:on"]);
     expect(calls).toEqual([["m-a", "m-b"]]);
 
     await act(async () => {
       pending.shift()!.resolve();
     });
     // 第一份已确认，但还有更新的在途：界面停在用户最后的选择上，不能退回第一份。
-    expect(marks()).toEqual(["Alpha:on", "Beta:on", "Gamma:on"]);
+    expect(marks()).toEqual(["Beta:on", "Alpha:on", "Gamma:on"]);
     await settle();
     expect(calls).toEqual([["m-a", "m-b"], ["m-a", "m-b", "m-c"]]);
     expect(stats.peak).toBe(1);
-    expect(marks()).toEqual(["Alpha:on", "Beta:on", "Gamma:on"]);
+    expect(marks()).toEqual(["Beta:on", "Alpha:on", "Gamma:on"]);
   });
 
   it("关闭再打开后继续修改，最新选择与之前的在途选择合并并按顺序保存", async () => {
@@ -78,14 +81,14 @@ describe("设置 · 执行端：主 Agent 可选的模型", () => {
     try {
       show(harness({ models: [...MODELS, { id: "m-d", label: "Delta" }], allowedModels: ["m-b"] }));
       tick("Alpha");
-      tick("Gamma");
+      tick("Delta");
       act(() => store.set({ settings: { open: false, section: "executors" } }));
       act(() => vi.advanceTimersByTime(200));
       expect(rows()).toHaveLength(0);
 
       act(() => store.set({ settings: { open: true, section: "executors" } }));
-      expect(marks()).toEqual(["Alpha:on", "Beta:on", "Gamma:on", "Delta:off"]);
-      tick("Delta");
+      expect(marks()).toEqual(["Alpha:on", "Beta:on", "Delta:on", "Gamma:off"]);
+      tick("Gamma");
       expect(calls).toEqual([["m-a", "m-b"]]);
       await settle();
       expect(stats.peak).toBe(1);
@@ -106,11 +109,11 @@ describe("设置 · 执行端：主 Agent 可选的模型", () => {
   it("保存失败：回到服务端确认的状态并提示，不让界面停在没有生效的名单上", async () => {
     show(harness({ allowedModels: ["m-b"] }));
     tick("Alpha");
-    expect(marks()).toEqual(["Alpha:on", "Beta:on", "Gamma:off"]);
+    expect(marks()).toEqual(["Beta:on", "Alpha:on", "Gamma:off"]);
     await act(async () => {
       pending.shift()!.reject(new ApiError("internal", "boom", 500));
     });
-    expect(marks()).toEqual(["Alpha:off", "Beta:on", "Gamma:off"]);
+    expect(marks()).toEqual(["Beta:on", "Alpha:off", "Gamma:off"]);
     expect(store.get().toasts.at(-1)?.text).toContain("没能保存模型设置");
     expect(store.get().harnesses[0]?.allowedModels).toEqual(["m-b"]);
   });
@@ -219,7 +222,7 @@ describe("设置 · 执行端：主 Agent 可选的模型", () => {
     expect(text).not.toContain("向它委派");
     expect(document.body.querySelector(".hcard-foot")).toBeNull();
     expect([...document.body.querySelectorAll(".hcard .section-title")].map((node) => node.textContent)).toEqual(["允许主 Agent 选用的模型", "访问权限与约束"]);
-    expect(text).toContain("只有勾选的模型，主 Agent 才能选用。");
+    expect(document.body.querySelector(".settings-intro")).toBeNull();
   });
 
   it("目录读不到时不画空的勾选框，只说明没有读到", () => {

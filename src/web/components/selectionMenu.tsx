@@ -115,7 +115,7 @@ export function selectionMenuEntries({ engine, count, sessions, canUndo, canRedo
   const stoppable = sessions.filter(canStopSession);
   const removable = sessions.filter(canRemoveSession);
 
-  // 归档所选：每个选中的会话按子树归档（连同下级），整棵都已结束的才算数；写明实际会归档几个。
+  // 归档所选：每个选中的会话按子树归档（连同下级），整棵都已结束或待命（且无未确认消息）的才算数；写明实际会归档几个。
   // 名单在菜单建好时定下，确认之后的裁决在服务端——那一刻又有会话开始工作的，回执里会如实说“仍在工作，已保留”。
   const archivePick = archiveSupported ? pickSelected(sessions, Object.values(store.get().sessions)) : undefined;
   const archiveItems: MenuItem[] = archivePick

@@ -4,13 +4,13 @@
  * 单独放一个文件（引入顺序紧跟 overlays.css）：设置窗口的主样式文件不为一行设置再长一块，以后同类的设置也各有各的文件。
  *
  * 版式只有直角、发丝线与实心块，以 4px 网格为准；没有圆角（含圆头线帽）、阴影与色相：
- *   - 右列固定 320 宽。第一行是控件（单选 176 + 12 + 数字框 128 = 316，高 32），其后每行 20 高的小字；
+ *   - 右列固定 320 宽（与“语言”一行的 .setting-aside 同宽）。第一行是控件：单选 174 贴左缘、数字框 128 贴右缘，高 32；其后每行 20 高的小字；
  *   - 左列的名字取 32 的行高，与右列第一行的控件同高，中线对齐；说明与右列的小字都从 36（32 + 4）起，两列的行线对齐；
- *   - 数字框是一个 128 × 32 的整体：32 的减号格 ｜ 64 的数字 ｜ 32 的加号格，格间 1px 的 --line-strong，外框与单选同一种内缩 1px 的线；
- *     外框画在最上面一层（::after），悬停的底色盖不住它；数字用等宽字体、等宽数字，居中；
- *   - 草稿不合法：外框由 1px 加粗到 2px 的墨色（--text），下面一行墨色的字说明。靠粗细与文字表达，不靠色相——--teal 与 --red 同属朱砂色系。
+ *   - 数字框是一个 128 × 32 的浅灰实色块（与旁边单选的槽同一种底，不画外框、格间也不画线）：32 的减号格 ｜ 64 的数字 ｜ 32 的加号格，
+ *     步进格悬停时再深一档；数字用等宽字体、等宽数字，居中；
+ *   - 草稿不合法：出现一圈 2px 的墨色内框（--text，画在 ::after，悬停的底色盖不住它），下面一行墨色的字说明。靠粗细与文字表达，不靠色相——--teal 与 --red 同属朱砂色系。
  * 窗口（.settings，容器）宽度 ≤ 880 时改成上下排：名字与说明在上，控件在下，左缘对齐。880 是并排时说明列仍有 ≥ 224 宽的下限
- * （880 − 导航 216 − 正文内缩 64 − 行内缩 32 − 列距 24 − 右列 320 = 224）。再窄时右列的控件行自己折行（flex-wrap），不量宽度、不用脚本。
+ * （880 − 导航 224 − 正文左右 80 − 列距 32 − 右列 320 = 224）。再窄时右列的控件行自己折行（flex-wrap），不量宽度、不用脚本。
  */
 
 .setting-row--concurrency {
@@ -31,10 +31,13 @@
   max-width: 100%;
 }
 
+/* 撑满右列：单选贴左缘（与上面语言的单选同一条线），数字框贴右缘（与正文的右缘同一条线）。 */
 .concurrency-line {
   display: flex;
   flex-wrap: wrap;
+  align-self: stretch;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
 }
 
@@ -43,14 +46,13 @@
   display: inline-flex;
   flex: none;
   height: 32px;
-  background: var(--bg);
+  background: var(--soft-hover);
 }
 
 .concurrency-field::after {
   content: "";
   position: absolute;
   inset: 0;
-  box-shadow: inset 0 0 0 1px var(--line-strong);
   pointer-events: none;
 }
 
@@ -69,12 +71,12 @@
 }
 
 .concurrency-step:hover:not(:disabled) {
-  background: var(--soft);
+  background: var(--soft-hover);
   color: var(--text);
 }
 
 .concurrency-step:active:not(:disabled) {
-  background: var(--soft-hover);
+  background: var(--soft-press);
 }
 
 .concurrency-step:disabled {
@@ -92,8 +94,6 @@
   width: 64px;
   height: 32px;
   padding: 0 4px 2px;
-  border-right: 1px solid var(--line-strong);
-  border-left: 1px solid var(--line-strong);
   background: none;
   color: var(--text);
   font-family: var(--mono);
@@ -115,12 +115,6 @@
 
 .concurrency-meta p {
   margin: 0;
-}
-
-/* 行内的文字操作（恢复默认）跟着这一行的字号，不另起一档 12px。 */
-.concurrency-meta .link-btn {
-  font-size: inherit;
-  line-height: inherit;
 }
 
 .concurrency-problem {

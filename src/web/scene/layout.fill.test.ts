@@ -50,7 +50,7 @@ describe("layoutScene · 规划式排布与缩放上限 zoom", () => {
 
     const tight = layoutScene(seven, options);
     expect(tight.grid).toBe(true);
-    expect(distinct(agentsOf(tight).map((n) => n.x))).toBe(3);
+    expect(distinct(agentsOf(tight).map((n) => n.x))).toBe(2);
     expect(rawScale(tight)).toBeGreaterThan(rawScale(column));
     // 网格在 100% 下放得下：取景不必缩，也就没有 fitAll。
     expect(rawScale(tight)).toBeGreaterThanOrEqual(1);

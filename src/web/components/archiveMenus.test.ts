@@ -90,14 +90,31 @@ describe("归档与导出的菜单项", () => {
       });
     });
 
-    it("待命（ready）不算已结束；消息没被确认的已结束会话同样挡着", () => {
+    it("待命（ready）的会话可以归档，不挡着；消息没被确认的会话（待命的也一样）才挡着，原因是消息未确认", () => {
       const idle = summary("a", { phase: "ready" });
       store.set({ sessions: known(idle) });
-      expect(itemNamed(sessionMenuItems(idle, t), "archive")).toMatchObject({ disabled: true, disabledReason: "还有 1 个会话在待命（还开着，不算已结束），关闭后才能归档" });
+      expect(itemNamed(sessionMenuItems(idle, t), "archive")).toMatchObject({ label: "归档", disabled: false });
+
+      const idleUnconfirmed = summary("c", { phase: "ready", messages: { ...summary("c").messages, pending: 2 } });
+      store.set({ sessions: known(idleUnconfirmed) });
+      expect(itemNamed(sessionMenuItems(idleUnconfirmed, t), "archive")).toMatchObject({ disabled: true, disabledReason: "还有 1 个会话的消息没有被确认，处理完才能归档" });
 
       const unacknowledged = summary("b", { phase: "done", messages: { ...summary("b").messages, pending: 1 } });
       store.set({ sessions: known(unacknowledged) });
       expect(itemNamed(sessionMenuItems(unacknowledged, t), "archive")).toMatchObject({ disabled: true, disabledReason: "还有 1 个会话的消息没有被确认，处理完才能归档" });
+    });
+
+    it("待命的上级带着待命的下级：归档项写明下级个数、可用；点一下直接请求（不问确认），名单只有它自己", async () => {
+      const calls = stubApi(() => ({ body: { changed: ["r", "c"], skipped: [] } }));
+      const parent = summary("r", { phase: "ready", childIds: ["c"], createdAt: at(1) });
+      const child = summary("c", { phase: "ready", parentSessionId: "r", createdAt: at(2) });
+      store.set({ sessions: known(parent, child) });
+      const item = itemNamed(sessionMenuItems(parent, t), "archive");
+      expect(item).toMatchObject({ label: "归档（含 1 个下级会话）", disabled: false });
+      item.onSelect();
+      expect(store.get().confirm).toBeUndefined();
+      await settle();
+      expect(calls).toEqual([{ method: "POST", path: "/api/sessions/archive", body: { ids: ["r"] } }]);
     });
 
     it("会话不在目录里（聚焦页刚打开、目录还没到）：用传进来的摘要自己预判，不报错", () => {
@@ -197,6 +214,30 @@ describe("归档与导出的菜单项", () => {
       expect(itemNamed(entries(list), "archive-space")).toMatchObject({ label: "归档已完成的会话（2 个，其余保留）", disabled: false });
     });
 
+    it("待命（ready）的会话与已结束的一样可以归档：整个空间照常归档，项名里数它们，名下的下级随上级一起算", () => {
+      const list = [
+        done("a"),
+        summary("i", { phase: "ready", createdAt: at(2), childIds: ["k"] }),
+        summary("k", { phase: "ready", parentSessionId: "i", createdAt: at(3) }),
+      ];
+      store.set({ sessions: known(...list) });
+      expect(itemNamed(entries(list), "archive-space")).toMatchObject({ label: "归档整个 Main Agent 空间（3 个会话）", disabled: false });
+    });
+
+    it("待命的会话消息还没被确认：它留下（项名改成“其余保留”）；只剩这样的会话时禁用，原因是消息未确认", () => {
+      const unconfirmed = summary("u", { phase: "ready", createdAt: at(3), messages: { ...summary("u").messages, pending: 1 } });
+      const list = [done("a"), unconfirmed];
+      store.set({ sessions: known(...list) });
+      expect(itemNamed(entries(list), "archive-space")).toMatchObject({ label: "归档已完成的会话（1 个，其余保留）", disabled: false });
+
+      store.set({ sessions: known(unconfirmed) });
+      expect(itemNamed(entries([unconfirmed]), "archive-space")).toMatchObject({
+        label: "归档整个 Main Agent 空间",
+        disabled: true,
+        disabledReason: "还有 1 个会话的消息没有被确认，处理完才能归档",
+      });
+    });
+
     it("一个都归档不了：禁用，原因是那些会话为什么不能归档", () => {
       const list = [running("w1"), running("w2", { createdAt: at(2) })];
       store.set({ sessions: known(...list) });
@@ -257,6 +298,15 @@ describe("归档与导出的菜单项", () => {
       expect(itemNamed(menu([a, w]), "archive")).toMatchObject({ label: "归档所选（1 个会话）", disabled: false });
     });
 
+    it("选中里有待命（ready）的会话：与已结束的一样能归档，数进个数里；消息没被确认的待命会话不算", () => {
+      const a = done("a");
+      const idle = summary("i", { phase: "ready", createdAt: at(2) });
+      const unconfirmed = summary("u", { phase: "ready", createdAt: at(3), messages: { ...summary("u").messages, pending: 1 } });
+      store.set({ sessions: known(a, idle, unconfirmed) });
+      expect(itemNamed(menu([a, idle, unconfirmed]), "archive")).toMatchObject({ label: "归档所选（2 个会话）", disabled: false });
+      expect(itemNamed(menu([idle]), "archive")).toMatchObject({ label: "归档所选（1 个会话）", disabled: false });
+    });
+
     it("全都归档不了：禁用，原因写明", () => {
       const w = running("w");
       store.set({ sessions: known(w) });
@@ -264,6 +314,16 @@ describe("归档与导出的菜单项", () => {
         label: "归档所选（0 个会话）",
         disabled: true,
         disabledReason: "还有 1 个会话在工作，等它们结束后才能归档",
+      });
+    });
+
+    it("选中的只有消息没被确认的待命会话：禁用，原因是消息未确认（不是“在待命”）", () => {
+      const unconfirmed = summary("u", { phase: "ready", messages: { ...summary("u").messages, pending: 2 } });
+      store.set({ sessions: known(unconfirmed) });
+      expect(itemNamed(menu([unconfirmed]), "archive")).toMatchObject({
+        label: "归档所选（0 个会话）",
+        disabled: true,
+        disabledReason: "还有 1 个会话的消息没有被确认，处理完才能归档",
       });
     });
 

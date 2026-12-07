@@ -2,6 +2,7 @@ import { ENV } from "@shared/constants";
 import type { HarnessId } from "@shared/types";
 import type { Logger } from "../logger";
 import type { EnsemblePaths } from "../paths";
+import { AgyExecutor } from "./agy";
 import { CodexExecutor } from "./codex";
 import { ClaudeExecutor } from "./claude";
 import { CursorExecutor } from "./cursor";
@@ -15,6 +16,7 @@ export interface ExecutorFactoryOptions {
   env: NodeJS.ProcessEnv;
   paths: EnsemblePaths;
   log: Logger;
+  readCodexConfigOverrides?: () => Promise<readonly string[]>;
 }
 
 const FIXTURE_LABELS: Partial<Record<HarnessId, string>> = {
@@ -24,14 +26,15 @@ const FIXTURE_LABELS: Partial<Record<HarnessId, string>> = {
   claude: "Claude Code",
   opencode: "OpenCode",
   dsh: "DSH",
+  agy: "Antigravity CLI",
 };
 
 /** 解析 ENSEMBLE_FIXTURE（逗号分隔的 Harness id，或 all），仅用于开发与测试。 */
 function fixtureIds(env: NodeJS.ProcessEnv): HarnessId[] {
   const raw = env[ENV.fixture]?.trim();
   if (!raw) return [];
-  if (raw === "all") return ["cursor", "codex", "pi", "claude", "opencode", "dsh"];
-  const known = new Set<string>(["cursor", "codex", "pi", "claude", "opencode", "dsh", "fixture"]);
+  if (raw === "all") return ["cursor", "codex", "pi", "claude", "opencode", "dsh", "agy"];
+  const known = new Set<string>(["cursor", "codex", "pi", "claude", "opencode", "dsh", "agy", "fixture"]);
   return raw
     .split(",")
     .map((part) => part.trim())
@@ -49,14 +52,15 @@ export function createExecutors(options: ExecutorFactoryOptions): Executor[] {
 
   const real: Partial<Record<HarnessId, () => Executor>> = {
     cursor: () => new CursorExecutor({ env: options.env, runtimeDir: options.paths.runtime }),
-    codex: () => new CodexExecutor({ env: options.env }),
+    codex: () => new CodexExecutor({ env: options.env, readConfigOverrides: options.readCodexConfigOverrides }),
     pi: () => new PiExecutor({ env: options.env }),
     claude: () => new ClaudeExecutor({ env: options.env }),
     opencode: () => new OpenCodeExecutor({ env: options.env }),
     dsh: () => new DshExecutor({ env: options.env }),
+    agy: () => new AgyExecutor({ env: options.env, runtimeDir: options.paths.runtime }),
   };
 
-  for (const id of ["cursor", "codex", "pi", "claude", "opencode", "dsh"] as const) {
+  for (const id of ["cursor", "codex", "pi", "claude", "opencode", "dsh", "agy"] as const) {
     if (mocked.has(id)) continue;
     const make = real[id];
     if (make) executors.push(make());

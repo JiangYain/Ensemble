@@ -7,6 +7,9 @@ import type { ContextItem, FileChange, HarnessId, RunStatus, SessionId, SessionP
  * 由 Ensemble 服务在派发那一刻从上游会话**自己的事件日志**里取出它真实的最终回答、改动过的文件、最后一次失败，
  * 原样放进下游会话的提示。主 Agent 不必先读一遍上游的输出、再自己转述一遍（转述会丢字、会改写，也烧它自己的上下文）。
  *
+ * 上游还在进行（starting / queued / running）时同样可以引用：交出去的是截至取样那一刻**已经记录**的部分，不是定稿。
+ * 取样时的阶段与“这是部分产出”如实写进注入文本与回执；取到的内容与其余引用一样冻结在派发那一刻，之后上游继续写什么都不会回头改它。
+ *
  * 本文件只放纯函数与类型（服务端、网页、MCP 桥共用）：取样用的事实类型、归一化、以及从原始事件里取数的 `extractHandoff`。
  * 读中枢、校验、渲染成注入文本、额度，都在 `server/context-refs.ts`。
  */
@@ -18,7 +21,11 @@ export type HandoffPart = (typeof HANDOFF_PARTS)[number];
 /** 没写 `include` 时取什么：只取结果（实现取舍，用户没有确认）。文件与错误是明确要才给的，免得每次都带一屏用不上的东西。 */
 export const DEFAULT_HANDOFF_PARTS: readonly HandoffPart[] = ["result"];
 
-/** 引用的会话还在进行中时，它的产出不是定稿，委派被拒绝（见 server/context-refs.ts）。 */
+/**
+ * 会话仍在进行中的几个阶段（启动中、排队、运行中）。引用这样的会话是允许的：交出去的是截至取样那一刻**已经记录**的部分，不是定稿。
+ * 它只用来判断“取样时是否仍在进行中”——服务端据此在注入文本里写明、回执里标出“这是部分产出”（见 server/context-refs.ts、mcp/format-context.ts），
+ * 不再是拒绝引用的理由。更早的版本曾以 `context_session_active` 拒绝；那个错误码仍保留，新桥连着还没重启的旧服务被拒时，靠它向主 Agent 解释（见 mcp/explain-error.ts）。
+ */
 export const ACTIVE_PHASES: ReadonlySet<SessionPhase> = new Set<SessionPhase>(["starting", "queued", "running"]);
 
 /**
@@ -41,7 +48,8 @@ export type HandoffResultFact =
       found: true;
       /**
        * final：执行端把这段文字标成了最终回答（phase: "final"）；
-       * unlabeled：这个会话没有任何一段文字被标过 final，取的是最后一段没有标记的文字——它只是“最后写下的文字”，不保证是结论。
+       * unlabeled：取的是最后一段没有标记的文字——它只是“最后写下的文字”，不保证是结论。通常是这个会话没有任何一段文字被标过 final；
+       * 取样时还没有结束的那次运行里，只要还没有一段文字被标成 final，取的也是它（是否标了 final 取决于执行端事件里有没有 phase，见 `inProgress`）。
        */
       label: "final" | "unlabeled";
       /** 取自第几次运行（`Run.index`，从 1 起）。 */
@@ -49,8 +57,18 @@ export type HandoffResultFact =
       /** 原文的字符数，以及实际交出去的字符数（超出上限被截断时后者更小）。 */
       chars: number;
       sentChars: number;
-      /** 最新一次运行里没有可取的，所以取了更早的一次时：被跳过的最新一次运行的序号与结局。 */
+      /** 最新一次运行里没有可取的，所以取了更早的一次时：被跳过的最新一次运行的序号与结局（取样时它可能还在排队 / 运行）。 */
       latest?: { runIndex: number; status: RunStatus };
+      /**
+       * 取的那次运行在取样时还没有结束：这段文字只是它截至那一刻已经写下的，可能停在半句话上，不是它的定稿。
+       * 与 `phase`（会话级）分开：会话在排队、而取的是更早一次已经结束的运行的最终回答时，会话仍在进行，这段文字却是完整的。
+       */
+      inProgress?: true;
+      /**
+       * 取的是未结束的那次运行里没有标成最终回答的文字，而更早的某次运行有一个标成最终回答的时：
+       * 那次更早的运行的序号。它没有被取——如实告知，免得以为拿到的就是会话最好的答案。
+       */
+      earlierFinal?: { runIndex: number };
     }
   | { found: false; reason: HandoffNoResult };
 
@@ -183,8 +201,12 @@ export type HandoffAnswer =
       runIndex: number;
       /** 原文，没有截断、没有改动。 */
       text: string;
-      /** 取的不是最新一次运行时：被跳过的最新一次。 */
+      /** 取的不是最新一次运行时：被跳过的最新一次（取样时它可能还在排队 / 运行，还没有写出可取的文字）。 */
       latest?: HandoffRun;
+      /** 取的那次运行在取样时还没有结束（排队 / 启动 / 运行中）：文字是它截至此刻写下的部分，可能停在半句话上。 */
+      inProgress?: true;
+      /** 取的是未结束的运行里没有标记的文字，而更早的某次运行有最终回答时：最近的那一次的序号，它没有被取。 */
+      earlierFinal?: { runIndex: number };
     }
   | { found: false; reason: HandoffNoResult };
 
@@ -249,6 +271,16 @@ const nonEmpty = (entry: TextEntry): boolean => entry.text.trim() !== "";
  * - 没有 runId 的文字（没有运行在进行时来的）认不出属于哪次运行，不取。
  *
  * 取哪一段（全按运行序号，不按到达先后）：
+ * 0. 先看“最近一次写过非过程说明文字（非空、不是 commentary）的运行”。它若在取样时还没有结束（排队 / 启动 / 运行中），就只在它里面取：
+ *    最后一条非空 final；没有就取最后一条没有标记的（label 为 unlabeled），结果带 `inProgress`。
+ *    引用仍在进行的会话时，取的就是“截至此刻已经写下的部分”，所以必须认这次运行里已经写下的文字，而不是等它标上 final：
+ *    流式增量几乎都不带 phase——Pi、OpenCode 在那条消息 / 那个步骤结束时才用 `assistant.completed` 补上，DSH 与 Codex（对不给 phase 的模型）
+ *    在运行结束时补上，Claude 根本不标（Codex 对随条目就给出 phase 的模型是例外），见各执行端的 `assistant.completed`。
+ *    否则多轮会话的第 2 轮正在流式输出时，会无视它已经写下的文字，交出第 1 轮的旧结论。
+ *    那次更早的运行里若有 final，没有被取这件事用 `earlierFinal` 如实告知（取的本身标了 final 时不需要：新的定稿自然取代旧的）。
+ *    这一条只对“还没结束的最新一次有文字的运行”生效：已经结束（完成 / 失败 / 取消）的运行不走它，所有运行都已结束的会话仍按下面 1～3，
+ *    即“已结束的多轮会话里，最近一个 final 优先于更晚的未标记文字”。最新一次运行还没写出可取的文字（刚开始、只有过程说明、还在排队）时同样走 1～3，
+ *    取更早的运行，`latest` 写明被跳过的那一次与它此刻的状态。
  * 1. 最近一个有非空 `phase: "final"` 的运行，取它里面最后一条；
  * 2. 没有任何运行有 final（执行端不标 phase，如 Claude）：最近一个有非空、没有 phase 标记的文字的运行里最后一条，结果标成 unlabeled；
  * 3. 都没有：如实说原因（没有运行 / 没有文字 / 文字全是过程说明）。
@@ -349,10 +381,11 @@ export function extractHandoff(events: readonly EnsembleEvent[]): HandoffExtract
 
   const ordered: HandoffRun[] = [...runs.values()].map(({ index, status }) => ({ index, status })).sort((a, b) => a.index - b.index);
 
-  /** 满足条件的条目里，运行序号最大的那一次里最后一条（迭代是按创建顺序，同一次运行里后来的覆盖先来的）。 */
-  const pick = (accept: (entry: TextEntry) => boolean): { entry: TextEntry; runIndex: number } | undefined => {
+  /** 满足条件的条目里，运行序号最大的那一次里最后一条（迭代是按创建顺序，同一次运行里后来的覆盖先来的）；给了 `only` 就只看那一次运行。 */
+  const pick = (accept: (entry: TextEntry) => boolean, only?: string): { entry: TextEntry; runIndex: number } | undefined => {
     let best: { entry: TextEntry; runIndex: number } | undefined;
     for (const entry of entries) {
+      if (only !== undefined && entry.runId !== only) continue;
       if (!accept(entry)) continue;
       const runIndex = runs.get(entry.runId)?.index;
       if (runIndex === undefined) continue;
@@ -360,18 +393,33 @@ export function extractHandoff(events: readonly EnsembleEvent[]): HandoffExtract
     }
     return best;
   };
+  const isFinal = (entry: TextEntry): boolean => entry.phase === "final" && nonEmpty(entry);
+  const isUnlabeled = (entry: TextEntry): boolean => entry.phase === undefined && nonEmpty(entry);
 
-  const final = pick((entry) => entry.phase === "final" && nonEmpty(entry));
-  const picked = final ?? pick((entry) => entry.phase === undefined && nonEmpty(entry));
+  // 第 0 条：最近一次写过非过程说明文字的运行，它若还没有结束，只在它里面取（理由见上面的说明）。
+  let newestWithText: { runId: string; run: RunState } | undefined;
+  for (const entry of entries) {
+    if (!isFinal(entry) && !isUnlabeled(entry)) continue;
+    const run = runs.get(entry.runId);
+    if (run && (!newestWithText || run.index >= newestWithText.run.index)) newestWithText = { runId: entry.runId, run };
+  }
+  const liveRunId = newestWithText && !newestWithText.run.terminal ? newestWithText.runId : undefined;
+
+  const final = pick(isFinal, liveRunId);
+  const picked = final ?? pick(isUnlabeled, liveRunId);
   const newest = ordered[ordered.length - 1];
   let answer: HandoffAnswer;
   if (picked) {
+    // 取的是未结束的运行里没有标记的文字：更早的运行里若有最终回答，它没有被取，如实说一声。
+    const earlierFinal = liveRunId !== undefined && !final ? pick((entry) => isFinal(entry) && entry.runId !== liveRunId) : undefined;
     answer = {
       found: true,
-      label: final ? "final" : "unlabeled",
+      label: picked.entry.phase === "final" ? "final" : "unlabeled",
       runIndex: picked.runIndex,
       text: picked.entry.text,
       ...(newest && newest.index !== picked.runIndex ? { latest: newest } : {}),
+      ...(liveRunId !== undefined ? { inProgress: true as const } : {}),
+      ...(earlierFinal ? { earlierFinal: { runIndex: earlierFinal.runIndex } } : {}),
     };
   } else {
     const anyText = entries.some((entry) => runs.has(entry.runId) && nonEmpty(entry));

@@ -1,4 +1,4 @@
-import { resolveModelChoices } from "@shared/models";
+import { modelSupportsFast, resolveModelChoices } from "@shared/models";
 import {
   PROFILE_NAME_MAX,
   normalizeProfileName,
@@ -40,12 +40,13 @@ export function profilesSupported(profiles: ProfilesView): boolean {
 /** 一行里正在编辑的取值：就是角色的取值，只是执行端可以还没选（新增的草稿，或内容读不出来的旧条目）。 */
 export type RoleFields = Partial<ProfileSpec>;
 
-/** 只留四个字段、丢掉 undefined：整行（含 name、invalid 之类）传进来也不会把多余的东西带进请求。 */
+/** 只选角色设置字段。undefined 表示继承，false 是明确选择标准速度。 */
 function pick(fields: RoleFields): RoleFields {
   return {
     ...(fields.harness === undefined ? {} : { harness: fields.harness }),
     ...(fields.model === undefined ? {} : { model: fields.model }),
     ...(fields.effort === undefined ? {} : { effort: fields.effort }),
+    ...(fields.fast === undefined ? {} : { fast: fields.fast }),
     ...(fields.access === undefined ? {} : { access: fields.access }),
   };
 }
@@ -57,7 +58,7 @@ export function specFrom(fields: RoleFields): ProfileSpec | undefined {
 }
 
 export function sameFields(a: RoleFields, b: RoleFields): boolean {
-  return a.harness === b.harness && a.model === b.model && a.effort === b.effort && a.access === b.access;
+  return a.harness === b.harness && a.model === b.model && a.effort === b.effort && a.fast === b.fast && a.access === b.access;
 }
 
 // ───────────────────────── 字段联动 ─────────────────────────
@@ -76,9 +77,18 @@ export function withHarness(fields: RoleFields, harness: string): RoleFields {
 export function withModel(fields: RoleFields, info: HarnessInfo | undefined, model: string | undefined): RoleFields {
   const base = pick(fields);
   if (base.model === model) return base;
-  const { model: _model, effort, ...rest } = base;
-  const next: RoleFields = { ...rest, ...(model === undefined ? {} : { model }) };
-  return effort !== undefined && effortLevels(info, model).levels.includes(effort) ? { ...next, effort } : next;
+  const { model: _model, effort, fast, ...rest } = base;
+  return {
+    ...rest,
+    ...(model === undefined ? {} : { model }),
+    ...(effort !== undefined && effortLevels(info, model).levels.includes(effort) ? { effort } : {}),
+    ...(fast !== undefined && roleSupportsFast(info, model) ? { fast } : {}),
+  };
+}
+
+export function withFast(fields: RoleFields, fast: boolean | undefined): RoleFields {
+  const { fast: _fast, ...rest } = pick(fields);
+  return fast === undefined ? rest : { ...rest, fast };
 }
 
 export function withEffort(fields: RoleFields, effort: string | undefined): RoleFields {
@@ -92,15 +102,22 @@ export function withAccess(fields: RoleFields, access: AccessLevel | undefined):
 }
 
 /**
- * 某个模型此刻可选的推理档位（已按用户在“执行端”里的设置收窄）与它的默认档位。模型不固定时看此刻的默认模型。
- * 执行端未知、没有这个模型或它不报告档位，就是空：这时推理强度没有可选项。
+ * 角色实际选用的开放模型。未固定模型时，强度与 Fast 两个选择框均取当前的默认模型。
  */
-export function effortLevels(info: HarnessInfo | undefined, model: string | undefined): { levels: readonly string[]; fallback: string | undefined } {
-  if (!info) return { levels: [], fallback: undefined };
+function roleModel(info: HarnessInfo | undefined, model: string | undefined): ModelInfo | undefined {
+  if (!info) return undefined;
   const choices = resolveModelChoices(info);
-  // 联合类型的数组直接 .find 过不了类型检查：先收成同一种。
   const models: readonly ModelInfo[] = choices.models;
-  const entry = models.find((candidate) => candidate.id === (model ?? choices.defaultModel));
+  return models.find((candidate) => candidate.id === (model ?? choices.defaultModel));
+}
+
+export function roleSupportsFast(info: HarnessInfo | undefined, model: string | undefined): boolean {
+  const entry = roleModel(info, model);
+  return info !== undefined && entry !== undefined && modelSupportsFast(info, entry.id);
+}
+
+export function effortLevels(info: HarnessInfo | undefined, model: string | undefined): { levels: readonly string[]; fallback: string | undefined } {
+  const entry = roleModel(info, model);
   return { levels: entry?.efforts ?? [], fallback: entry?.defaultEffort };
 }
 
@@ -228,6 +245,11 @@ export function issueText(issue: ProfileIssue, t: TFunction): string {
       return issue.allowed.length === 0
         ? t("profiles.issue.effort_none", { model: issue.model })
         : t("profiles.issue.effort_not_open", { model: issue.model, effort: effortLabel(issue.effort, t) ?? "" });
+    case "fast_disabled":
+      return t("profiles.issue.fast_disabled", { harness: harnessName(issue.harness, t) });
+    case "fast_unsupported":
+      if (issue.why === "harness") return t("profiles.issue.fast_harness", { harness: harnessName(issue.harness, t) });
+      return t(issue.why === "model" ? "profiles.issue.fast_model" : "profiles.issue.fast_unverified", { model: issue.model ?? t("model.default") });
   }
 }
 

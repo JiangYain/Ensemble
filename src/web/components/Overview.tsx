@@ -16,7 +16,7 @@ import {
   type WorkspaceScope,
 } from "../lib/workspaces";
 import { SceneEngine } from "../scene/engine";
-import { fitArea, gitNodeId, isCompact, layoutScene, originNodeId, type Area } from "../scene/layout";
+import { fitArea, gitNodeId, isCompact, layoutScene, originNodeId, type Area, type SceneLayout } from "../scene/layout";
 import { AgentNode } from "./AgentNode";
 import { ArrangeBar } from "./ArrangeBar";
 import { CanvasScale } from "./CanvasScale";
@@ -77,6 +77,10 @@ export interface OverviewProps {
   /** 由上层统一轮询的 Git 快照；缺省时由本组件自行查询。 */
   gitState?: GitView;
   onCamera?: (camera: { k: number }, moved: boolean) => void;
+  /**
+   * 节点的手动位置有变化时通知（`custom` 是此刻有没有手动位置：拖动、微调、对齐、重置、换空间、重新挂载都会发）。
+   * Overview 自己不用它：比例尺里的“重置节点布局”常驻，显不显示与有没有手动位置、排布有没有偏离规划都无关。
+   */
   onPositions?: (custom: boolean) => void;
 }
 
@@ -132,9 +136,6 @@ export function Overview({
   const [selectionCount, setSelectionCount] = useState<number | undefined>(undefined);
   const [zoom, setZoom] = useState(1);
   const [moved, setMoved] = useState(false);
-  const [custom, setCustom] = useState(false);
-  // 已有的卡原地不动之后，现在的排布可能与全新规划不同：没拖过节点也要让用户点得到“重新排列”（见 HeldLayout.drifted）。
-  const [drifted, setDrifted] = useState(false);
 
   const handleCamera = useCallback(
     (camera: { k: number }, userMoved: boolean) => {
@@ -143,13 +144,6 @@ export function Overview({
       onCamera?.(camera, userMoved);
     },
     [onCamera],
-  );
-  const handlePositions = useCallback(
-    (isCustom: boolean) => {
-      setCustom(isCustom);
-      onPositions?.(isCustom);
-    },
-    [onPositions],
   );
 
   useLayoutEffect(() => {
@@ -200,18 +194,31 @@ export function Overview({
   // 这个空间之后的每一次重算（新会话、“仅工作中”、折叠、窗口尺寸）都带着它，所以不会跳回按 100% 排的形态；没重置过就是 undefined，按默认的 100% 排。
   const fillZoom = useSyncExternalStore(engine.subscribeFill, () => engine.getFill(spaceId));
 
-  const layout = useMemo(
-    () =>
+  const planLayout = useCallback(
+    (cap: number | undefined, rearrange = false) =>
       layoutScene(latest.current, {
         ...(areaW !== undefined && areaH !== undefined ? { area: { w: areaW, h: areaH } } : {}),
         git: gitLinks,
         ...(hideContextNodes ? { hideContextNodes: true } : {}),
-        ...(scopedMode ? { grid: true, ...(fillZoom !== undefined ? { zoom: fillZoom } : {}) } : {}),
+        ...(scopedMode ? { grid: true, ...(cap !== undefined ? { zoom: cap } : {}) } : {}),
+        ...(rearrange ? { rearrange: true } : {}),
         ...(work.drawn ? { visible: work.drawn } : {}),
         ...(collapsedOrigins.size > 0 ? { collapsed: collapsedOrigins } : {}),
       }),
-    [key, areaW, areaH, gitLinks, hideContextNodes, scopedMode, fillZoom, work.key, collapsedOrigins],
+    [key, areaW, areaH, gitLinks, hideContextNodes, scopedMode, work.key, collapsedOrigins],
   );
+  const layout = useMemo(() => planLayout(fillZoom), [planLayout, fillZoom]);
+  const resetLayout = useMemo(() => {
+    // 同一张画布连续点击时，第一次自动取景得到的缩放不是用户新选的缩放。
+    // 拖回原位仍可用这份规划；数据、取景区域、筛选或用户缩放变化后再算。
+    let last: { zoom: number; plan: SceneLayout } | undefined;
+    return () => {
+      const cap = engine.getCamera().k;
+      const plan = last?.zoom === cap ? last.plan : planLayout(cap, true);
+      engine.resetLayout(plan);
+      last = { zoom: engine.getCamera().k, plan };
+    };
+  }, [engine, planLayout]);
 
   const perOrigin = useMemo(() => sessionsPerOrigin(list), [list]);
   const collapsedCount = useMemo(() => collapsedSessions(list, collapsedOrigins).size, [list, collapsedOrigins]);
@@ -229,6 +236,8 @@ export function Overview({
   const worldRef = useRef<HTMLDivElement>(null);
   const tubeRef = useRef<SVGGElement>(null);
   const dotsRef = useRef<SVGGElement>(null);
+  const onPositionsRef = useRef(onPositions);
+  onPositionsRef.current = onPositions;
 
   useLayoutEffect(() => {
     if (isListView) return;
@@ -242,12 +251,11 @@ export function Overview({
       world,
       pipes: { tube, dots },
       onCamera: handleCamera,
-      onPositions: handlePositions,
-      onArrangement: setDrifted,
+      onPositions: (custom) => onPositionsRef.current?.(custom),
       onSelection: setSelectionCount,
     });
     return () => engine.unmount();
-  }, [engine, isListView, handleCamera, handlePositions]);
+  }, [engine, isListView, handleCamera]);
 
   // 切换工作空间时通知画布引擎：记住旧空间相机，干净落入新空间。
   useLayoutEffect(() => {
@@ -445,7 +453,7 @@ export function Overview({
             <ArrangeBar engine={engine} />
           </div>
           {!showEmpty && !showActiveEmpty ? (
-            <CanvasScale engine={engine} zoom={zoom} moved={moved} canReset={custom || drifted} />
+            <CanvasScale engine={engine} zoom={zoom} moved={moved} onReset={resetLayout} />
           ) : null}
         </>
       ) : null}

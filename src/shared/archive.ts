@@ -8,14 +8,17 @@ import type { SessionId, SessionSummary } from "./types";
  * 它们读到的会话树由调用方用 `ArchiveTree` 提供（服务端用摘要与子会话表构造，测试用几行内存表构造），这里不碰任何存储。
  *
  * 归档永远不改变会话本身的状态与记录：它只是“移出默认视图”的一个标记（服务端存在会话目录里的 archive.json）。
- * 规则的细节（都是编排者定的初稿，用户没有逐项确认）：
- * - 已结束：phase 属于 done / failed / cancelled / stopped / lost，且没有待确认的消息；starting / queued / running / ready 都不算。
+ * 规则的细节（除标明“用户决定”的以外，都是编排者定的初稿，用户没有逐项确认）：
+ * - 已结束（可归档）：phase 属于 done / failed / cancelled / stopped / lost / ready，且没有待确认的消息；starting / queued / running 不算。
+ *   待命（ready）是用户决定的：会话还开着、随时能继续用，但此刻没有在工作，归档又不改变它的状态与记录，给它发消息会自动取消归档，所以它不挡着。
+ *   待命的会话仍有待确认的消息时同样不算（原因 active）。画布的“隐藏未在工作的会话”（web/lib/workFilter）是另一回事：那里待命照旧算工作中，两者互不相干。
  * - 归档按子树：归档某个 id＝它和它所有下级一起归档；子树里只要有一个不是已结束，整棵跳过（原因 active）；
  *   已经归档的 id 原因 already；不存在 not_found。同一次请求里已随前面某个上级一起归档的 id 不再报告。
  * - 取消归档：该会话的整棵子树，加上仍处于归档状态的上级链（取消之后它不会脱离上级单独出现）；本来没归档的 id 原因 not_archived。
  *   撤销刚才那次归档是另一回事：只恢复那次实际变化的会话（`exact`，见 UnarchiveOptions），不把本来就已归档的下级一并带回。
  * - 留存策略：keepDays＝最后活动（整棵树里最大的 updatedAt）早于 N 天的已结束根会话树归档；
- *   keepCount＝在未归档的根会话树里只保留最近活动的 M 棵，其余已结束的归档（含活动成员的树永远不归档，但仍占名额）；null＝不限。
+ *   keepCount＝在未归档的根会话树里只保留最近活动的 M 棵，其余已结束的归档（含没结束的成员——在工作、或消息还没确认——的树永远不归档，但仍占名额）；null＝不限。
+ *   待命的会话与已结束的一样可以被留存策略归档（用户决定）。
  *
  * 汇聚（一个会话有多个上级，见 shared/lineage）下，上面各条在没有汇聚节点的数据上一字不变，汇聚节点另有这几条（编排者定的初稿，用户没有逐项确认）：
  * - 归档：随上级一起走的下级，只有在它的**所有**上级都已经归档、或同在这一次归档里时才走；还跟随着别的未归档上级的就留在原处，
@@ -65,7 +68,11 @@ export interface ArchiveTree {
   ids(): readonly SessionId[];
 }
 
-/** 已结束：见文件头。`ready` 与进行中的阶段都不算；还有待确认的消息时即使阶段已结束也不算。 */
+/**
+ * 已结束（可归档）：见文件头。阶段已结束与待命（`ready`）都算；启动中、排队、运行中不算；
+ * 还有待确认的消息时无论什么阶段（含待命）都不算。
+ * 这是归档与留存的口径，不是画布“隐藏未在工作的会话”的口径（那里待命算工作中）。
+ */
 export function isFinishedSession(summary: Pick<SessionSummary, "phase" | "messages">): boolean {
   switch (summary.phase) {
     case "done":
@@ -73,6 +80,7 @@ export function isFinishedSession(summary: Pick<SessionSummary, "phase" | "messa
     case "cancelled":
     case "stopped":
     case "lost":
+    case "ready":
       return summary.messages.pending === 0;
     default:
       return false;
@@ -280,7 +288,7 @@ export function planUnarchive(tree: ArchiveTree, ids: readonly SessionId[], opti
 /**
  * 留存策略：算出要归档的根会话（每个根连同它的整棵树一起归档，随后交给 planArchive 落实）。
  * - 只看未归档的根会话树（没有上级、或上级已经不存在的会话是根）；
- * - 一棵树的“最后活动”是整棵树里最大的 updatedAt，已结束＝整棵树的每个会话都已结束；
+ * - 一棵树的“最后活动”是整棵树里最大的 updatedAt，已结束＝整棵树的每个会话都已结束（口径同 isFinishedSession：待命的算，消息没确认的不算）；
  * - keepDays：已结束、最后活动早于 N 天的树；keepCount：按最后活动由近到远排，前 M 棵之外已结束的树（含活动成员的树仍占名额，但永远不归档）；
  * - 两项都是 null（默认）什么也不做。
  * 汇聚下，“树”是沿上级与下级两个方向连通的一整块任务图：整块一起判断、占一个名额，要归档时交出它所有未归档的根

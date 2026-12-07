@@ -64,6 +64,7 @@ export function toSummary(state: SessionState, childIds: readonly string[] = [])
     runtime: state.meta.runtime,
     ...(state.meta.model ? { model: state.meta.model } : {}),
     ...(state.meta.effort ? { effort: state.meta.effort } : {}),
+    ...(state.meta.fast !== undefined ? { fast: state.meta.fast } : {}),
     access: state.meta.access,
     ...(state.meta.accessEnforcement ? { accessEnforcement: state.meta.accessEnforcement } : {}),
     cwd: state.meta.cwd,

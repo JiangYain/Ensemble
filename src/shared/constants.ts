@@ -11,6 +11,8 @@ export const PROTOCOL_VERSION = 1;
 export const SERVICE_FEATURES = [
   /** 来源的 sessionRef.source 可以是 "declared"（Agent 自报的会话标识）；老服务的校验只认 mcp-meta / env / console。 */
   "declared-session-ref",
+  /** 来源的 host 可以是 "antigravity"；老服务的校验只认早先列出的宿主名，遇到新取值会拒绝整条委派，桥据此在老服务上降为 "unknown"（保留 hostLabel）。 */
+  "antigravity-origin-host",
   /** 来源的 workspaceSource 可以是 "host-record"（宿主记在对话上的工作区）；老服务的校验只认 mcp-roots / delegate-cwd，遇到别的取值会拒绝整条委派。 */
   "host-record-workspace",
   /** 委派可以只带 `profile`（用户在设置里定义的角色）而不带 `harness`；老服务的校验把 `harness` 当必填，会拒绝这样的请求。 */
@@ -39,6 +41,20 @@ export const SERVICE_FEATURES = [
    * 桥据此在服务没有声明这一项时，在请求之前就拒绝带 session 条目的委派并说明原因（其余四种照常），而不是把一个注定被拒绝的请求发过去。
    */
   "context-session-ref",
+  /**
+   * 服务懂得 Fast 模式：委派可以带布尔的 `fast`，角色可以绑定 `fast`（true 或显式的标准 false），执行端设置里有 `fastMode`（off / on / disabled），
+   * 目录里的模型可能带 supportsFast / fastDescription，摘要在**实际**以 Fast 运行时带 `fast: true`（只记执行端回包里的实际值，不是请求值）。
+   * 老服务的校验对未知键只会忽略：`fast: true` 会被悄悄丢掉、会话照标准速度跑，`fast: false` 也无处落实。
+   * 桥据此在服务没有声明这一项时，对显式的 `fast`（true 或 false）在请求之前就拒绝并写明“请用户重启本地 Ensemble 服务”，不发出委派请求；
+   * 省略 `fast` 时一切照旧，请求体里不带这个字段。没有提升 PROTOCOL_VERSION。
+   */
+  "fast-mode",
+  /**
+   * 服务有 `agy`（Antigravity CLI）执行端：委派的 `harness` 可以是 "agy"，会话的 `nativeRef.kind` 可以是 "agy-session"。
+   * 老服务的校验只认早先列出的执行端名，遇到 "agy" 会整条拒绝、只回一句枚举校验错误；桥据此在服务没有声明这一项时，
+   * 在请求之前就拒绝并写明“请用户重启本地 Ensemble 服务”。拒绝是响亮的（没有会话被创建、没有约束被丢掉），所以发送前不必再对连接复查。
+   */
+  "agy-harness",
 ] as const;
 export type ServiceFeature = (typeof SERVICE_FEATURES)[number];
 
@@ -216,6 +232,8 @@ export const ENV = {
   opencodeBin: "ENSEMBLE_OPENCODE_BIN",
   /** 指向 dsh（DeepSeek Harness）可执行文件或其 JS 入口（测试时指向假 dsh）；不设时找 PATH 与 npm 全局安装目录。 */
   dshBin: "ENSEMBLE_DSH_BIN",
+  /** 指向 Antigravity CLI 的可执行文件。缺省时依次查找 PATH 和官方用户安装目录。 */
+  agyBin: "ENSEMBLE_AGY_BIN",
   /** 指向装有 @cursor/sdk 的目录（含 node_modules 的目录，或包目录本身）。 */
   cursorSdk: "ENSEMBLE_CURSOR_SDK",
   /** Cursor 会话加载哪些本地设置层：none | project | user | team | mdm | plugins | all，可逗号分隔。默认 project。 */

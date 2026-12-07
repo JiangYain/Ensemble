@@ -1,6 +1,6 @@
-import { spanX, type Cells } from "./layout-cells";
+import { spanX, spanY, type Cells } from "./layout-cells";
 import { settleBlock, type Joins } from "./layout-converge";
-import { foldOf, parentRow, pareto, type FoldTree, type Span, type Spot } from "./layout-fold";
+import { foldOf, pareto, type FoldTree, type Span, type Spot } from "./layout-fold";
 import { NODE, type LayoutNode } from "./layout-geometry";
 
 /**
@@ -19,17 +19,17 @@ export type OriginPlacement = "top" | "left";
 
 /**
  * 一个来源块能排成的各种外形：宽升高降（见 pareto）。只有一张来源卡的块是 1 × 1。
- * `only` 指定摆法时只给这一种摆法的外形——整张画布的来源卡必须用同一种摆法（见 layout-plan 的 `planLattice`），由它按摆法各规划一遍再比；
+ * `only` 指定摆法时只给这一种摆法的外形——画布规划器固定传 left，在右侧试不同宽度的会话网格；
  * 不指定时两种摆法混在一起取不被压过的（同样大小时在上面的排前面），这是单个块自己的最优。
  * 两种摆法给来源卡的都是“专用的一行 / 一列”：来源卡不会压住任何一张会话卡，只是占掉的格子不同（在上面多一行，在左边多一列）。
  */
 export function blockShapes(tree: FoldTree, originId: string, only?: OriginPlacement, joins?: Joins): BlockShape[] {
   const { block } = foldOf(tree, originId);
   if (block.length === 0) return [{ cols: 1, rows: 1, top: only === "top", inner: 0 }];
-  const left = block.map((fold): BlockShape => ({ cols: fold.cols + 1, rows: fold.rows, top: false, inner: fold.inner }));
-  const top = block.map((fold): BlockShape => ({ cols: fold.cols, rows: fold.rows + 1, top: true, inner: fold.inner }));
-  // 同样大小时来源卡在上面的排前面：与原来的网格形态（来源卡居中在最上）一致，会话少的画布不会因为改了排法而换了模样。
-  const shapes = only === "top" ? pareto(top) : only === "left" ? pareto(left) : pareto([...top, ...left]);
+  const left = only === "top" ? [] : block.map((fold): BlockShape => ({ cols: fold.cols + 1, rows: fold.rows, top: false, inner: fold.inner }));
+  const top = only === "left" ? [] : block.map((fold): BlockShape => ({ cols: fold.cols, rows: fold.rows + 1, top: true, inner: fold.inner }));
+  // 通用几何调用未限定方向时，同尺寸的形状按固定顺序去重。
+  const shapes = pareto([...top, ...left]);
   // 汇聚会话右移之后块可能更宽、更高：外形要按右移之后的实际占格算（装箱按它留位置），再重新取不被压过的。
   return joins && hasJoin(tree, originId, joins) ? pareto(shapes.map((shape) => measured(tree, originId, shape, joins))) : shapes;
 }
@@ -74,7 +74,10 @@ export function placeBlock(tree: FoldTree, originId: string, shape: BlockShape, 
     at.set(originId, { x: 0, y: 0 });
     return at;
   }
-  at.set(originId, shape.top ? { x: Math.round((spanX(cells, shape.cols) - cells.originW) / 2), y: 0 } : px({ col: 0, row: parentRow(shape) }));
+  const origin = shape.top
+    ? { x: Math.round((spanX(cells, shape.cols) - cells.originW) / 2), y: 0 }
+    : { x: 0, y: Math.round((spanY(cells, shape.rows) - NODE.originH) / 2) };
+  at.set(originId, origin);
   for (const [id, spot] of settleBlock(tree, originId, shape.top, shape.inner, joins).spots) at.set(id, px(spot));
   return at;
 }

@@ -51,7 +51,10 @@ export interface ToolUpdate {
 
 export type SessionMetaPatch = Partial<
   Pick<SessionMeta, "title" | "model" | "effort" | "nativeRef" | "capabilities" | "accessEnforcement">
->;
+> & {
+  /** 恢复会话后执行端未再确认档位时，null 清除上次的观测值。 */
+  fast?: boolean | null;
+};
 
 /**
  * 事后调整“上级会话”（承接关系）的记录。每个受影响的会话在自己的日志里各记一条，重放才不必跨会话：

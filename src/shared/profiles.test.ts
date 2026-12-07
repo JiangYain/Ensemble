@@ -127,13 +127,13 @@ describe("在名单里找角色", () => {
 describe("按字段覆盖：角色 + 显式参数 → 这次委派的实际取值", () => {
   const verify: ProfileSpec = { harness: "codex", model: "m-big", effort: "high", access: "read_only" };
 
-  it("只给角色：四项都取角色的，来由都是 profile，没有被跳过的", () => {
+  it("只给角色：四项都取角色的，来由都是 profile，没有被跳过的（Codex 的 fast 没写：跟随策略，来由是 default）", () => {
     expect(resolveDelegation(verify, {})).toEqual({
       harness: "codex",
       model: "m-big",
       effort: "high",
       access: "read_only",
-      sources: { harness: "profile", model: "profile", effort: "profile", access: "profile" },
+      sources: { harness: "profile", model: "profile", effort: "profile", access: "profile", fast: "default" },
       skipped: [],
     });
   });
@@ -144,7 +144,7 @@ describe("按字段覆盖：角色 + 显式参数 → 这次委派的实际取�
       model: undefined,
       effort: undefined,
       access: undefined,
-      sources: { harness: "profile", model: "default", effort: "default", access: "default" },
+      sources: { harness: "profile", model: "default", effort: "default", access: "default", fast: "default" },
       skipped: [],
     });
   });
@@ -168,7 +168,7 @@ describe("按字段覆盖：角色 + 显式参数 → 这次委派的实际取�
   it("显式的强度覆盖角色的强度，并如实记下角色的那个被跳过了", () => {
     const plan = resolveDelegation(verify, { effort: "low" })!;
     expect(plan).toMatchObject({ harness: "codex", model: "m-big", effort: "low", access: "read_only" });
-    expect(plan.sources).toEqual({ harness: "profile", model: "profile", effort: "explicit", access: "profile" });
+    expect(plan.sources).toEqual({ harness: "profile", model: "profile", effort: "explicit", access: "profile", fast: "default" });
     expect(plan.skipped).toEqual([{ field: "effort", value: "high", why: "overridden" }]);
   });
 
@@ -182,7 +182,7 @@ describe("按字段覆盖：角色 + 显式参数 → 这次委派的实际取�
   it("显式换了模型：角色的强度不继承（档位是按模型的），两条都记下来", () => {
     const plan = resolveDelegation(verify, { model: "m-fast" })!;
     expect(plan).toMatchObject({ harness: "codex", model: "m-fast", effort: undefined, access: "read_only" });
-    expect(plan.sources).toEqual({ harness: "profile", model: "explicit", effort: "default", access: "profile" });
+    expect(plan.sources).toEqual({ harness: "profile", model: "explicit", effort: "default", access: "profile", fast: "default" });
     expect(plan.skipped).toEqual([
       { field: "model", value: "m-big", why: "overridden" },
       { field: "effort", value: "high", why: "other_model" },
@@ -201,7 +201,7 @@ describe("按字段覆盖：角色 + 显式参数 → 这次委派的实际取�
   it("显式的模型就是角色的那个：强度照常继承，不会因为主 Agent 多写了一句同样的模型名就悄悄丢掉用户定的强度", () => {
     const plan = resolveDelegation(verify, { model: "m-big" })!;
     expect(plan).toMatchObject({ model: "m-big", effort: "high" });
-    expect(plan.sources).toEqual({ harness: "profile", model: "explicit", effort: "profile", access: "profile" });
+    expect(plan.sources).toEqual({ harness: "profile", model: "explicit", effort: "profile", access: "profile", fast: "default" });
     expect(plan.skipped).toEqual([]);
   });
 
@@ -245,11 +245,11 @@ describe("按字段覆盖：角色 + 显式参数 → 这次委派的实际取�
   it("回执：带角色名与每个字段的来由；有被跳过的才带 skipped", () => {
     expect(echoOf("verify", resolveDelegation(verify, {})!)).toEqual({
       name: "verify",
-      sources: { harness: "profile", model: "profile", effort: "profile", access: "profile" },
+      sources: { harness: "profile", model: "profile", effort: "profile", access: "profile", fast: "default" },
     });
     expect(echoOf("verify", resolveDelegation(verify, { effort: "low" })!)).toEqual({
       name: "verify",
-      sources: { harness: "profile", model: "profile", effort: "explicit", access: "profile" },
+      sources: { harness: "profile", model: "profile", effort: "explicit", access: "profile", fast: "default" },
       skipped: [{ field: "effort", value: "high", why: "overridden" }],
     });
   });

@@ -34,6 +34,17 @@ export interface RequestOptions {
    * 没有重试、或重新发现后功能没有变（服务重启成同一个版本是最常见的），一律照旧重发 `body`：行为、耗时与日志都不变。
    */
   rebuildBody?: () => Promise<unknown>;
+  /**
+   * 按“实际要发往的那个服务”做的发送前校验：每次真的要发请求之前都调用一次——首次，以及因令牌被拒 / 连接被拒绝而重试时（重试时在 `rebuildBody` 之后）。
+   * 参数就是这一次要发往的连接（`ServiceFile`，它声明的功能在 `features` 里，用 `serviceSupports` 查）。回调返回就放行；抛错则整个请求被拒绝、没有发出，错误原样交给调用方
+   * （它是调用方的决定，不是传输错误，所以不会被当成“可重试的失败”）。
+   *
+   * 为什么要有它：调用方构造请求体时问 `supports`，答案属于当时连着的那个服务；而 `request` 真正选定连接要等到发送的那一刻。两者之间，
+   * 同一个客户端上并发的另一个请求可能已经重新发现并把连接换成了别的服务（比如更老的）——本请求自己没有失败、没有重试，所以 `rebuildBody` 不会被触发。
+   * 请求体里带着老服务会静默丢掉的字段（`delegate` 显式传的 `fast`）时，这一次校验保证“检查的就是接收它的那个服务”：校验用的 `file` 与随后发请求用的是同一个对象。
+   * 不给这个回调，行为与以前完全一样。
+   */
+  verifyTarget?: (file: ServiceFile) => void | Promise<void>;
 }
 
 export interface ServiceClientOptions {
@@ -92,6 +103,8 @@ export class ServiceClient {
 
   async request<T>(method: "GET" | "POST" | "DELETE", path: string, options: RequestOptions = {}): Promise<T> {
     const file = await this.connect();
+    // 对实际选定的这个连接再校验一次（见 `verifyTarget`）。放在 try 之外：被拒绝是调用方的决定，不能被当成传输错误去重试。
+    await options.verifyTarget?.(file);
     try {
       return await this.once<T>(file, method, path, options);
     } catch (error) {
@@ -108,8 +121,12 @@ export class ServiceClient {
       if (rejectedToken && current.token === file.token) throw error;
       // 连上的服务声明的功能变了（例如换成了更老的版本）：原来的请求体按旧服务的能力写，不能原样重发给它，见 `rebuildBody`。
       if (options.rebuildBody && !sameFeatures(file, current)) {
-        return this.once<T>(current, method, path, { ...options, body: await options.rebuildBody() });
+        const body = await options.rebuildBody();
+        // 重试发往的是重新发现之后的连接：按它再校验一次（请求体已是新的）。
+        await options.verifyTarget?.(current);
+        return this.once<T>(current, method, path, { ...options, body });
       }
+      await options.verifyTarget?.(current);
       return this.once<T>(current, method, path, options);
     }
   }

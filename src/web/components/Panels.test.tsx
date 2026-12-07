@@ -39,7 +39,8 @@ it("renders the exact sent prompt as readable text with one copy action", () => 
 
 it("keeps simulated sessions identifiable without showing native implementation badges", () => {
   const nativeLog = new EventLog("ses_native");
-  nativeLog.created({ harness: "cursor", runtime: "native" });
+  nativeLog.created({ harness: "codex", runtime: "native", model: { label: "GPT-6.2" } });
+  nativeLog.push({ kind: "session.updated", data: { patch: { fast: true } } });
   const fixtureLog = new EventLog("ses_fixture");
   fixtureLog.created({ harness: "cursor", runtime: "fixture" });
   const native = replay(nativeLog.events);
@@ -53,8 +54,11 @@ it("keeps simulated sessions identifiable without showing native implementation 
   try {
     act(() => root.render(<InfoPanel state={native} summary={toSummary(native)} />));
     expect(host.textContent).not.toContain("原生接入");
+    const model = [...host.querySelectorAll("dt")].find((label) => label.textContent === "模型")?.nextElementSibling;
+    expect(model?.querySelector(".chip")?.textContent).toBe("Fast");
     act(() => root.render(<InfoPanel state={fixture} summary={toSummary(fixture)} />));
     expect(host.textContent).toContain("模拟执行");
+    expect(host.querySelector(".kvs")?.textContent).not.toContain("Fast");
   } finally {
     act(() => root.unmount());
     host.remove();

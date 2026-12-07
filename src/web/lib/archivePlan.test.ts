@@ -33,16 +33,19 @@ describe("blockedBy：挡着归档的最主要原因", () => {
     expect(blockedBy([])).toBeUndefined();
   });
 
-  it("在工作的（启动中、排队、运行中）优先，数的是这一类会话数", () => {
-    expect(blockedBy([member("running"), member("starting"), member("queued"), member("ready"), member("done", 1)])).toEqual({ reason: "working", n: 3 });
+  it("待命（ready）与已结束的阶段一样不挡着：用户决定它可以归档", () => {
+    expect(blockedBy([member("ready")])).toBeUndefined();
+    expect(blockedBy([member("ready"), member("ready"), member("done"), member("lost")])).toBeUndefined();
   });
 
-  it("没有在工作的，就说待命的（会话还开着，不算已结束）", () => {
-    expect(blockedBy([member("ready"), member("ready"), member("done", 2), member("done")])).toEqual({ reason: "idle", n: 2 });
+  it("在工作的（启动中、排队、运行中）优先，数的是这一类会话数；待命与消息未确认的不算在里面", () => {
+    expect(blockedBy([member("running"), member("starting"), member("queued"), member("ready"), member("ready", 1), member("done", 1)])).toEqual({ reason: "working", n: 3 });
   });
 
-  it("只剩阶段已结束、但还有消息没被确认的：说消息未确认", () => {
-    expect(blockedBy([member("done", 1), member("failed", 3), member("done")])).toEqual({ reason: "pending", n: 2 });
+  it("没有在工作的：还有消息没被确认的会话挡着，不论它是已结束的阶段还是待命，数的是这一类会话数", () => {
+    expect(blockedBy([member("done", 1), member("failed", 3), member("ready", 2), member("ready"), member("done")])).toEqual({ reason: "pending", n: 3 });
+    // 只有待命的会话消息没被确认：同样说消息未确认（不是“在待命”）。
+    expect(blockedBy([member("ready", 1)])).toEqual({ reason: "pending", n: 1 });
   });
 });
 
@@ -65,6 +68,18 @@ describe("planSubtree：归档一个会话（连同整棵子树）的预判", ()
   it("上级不在目录里的会话是根（与服务端同一个口径）", () => {
     const plan = planSubtree([node("c", 2, { parent: "gone" })], "c");
     expect(plan).toEqual({ total: 1, descendants: 0, blocked: undefined });
+  });
+
+  it("待命（ready）的会话：可以归档，连同名下待命的与已结束的下级一起走，不挡着", () => {
+    expect(planSubtree([node("a", 1, { phase: "ready" })], "a")).toEqual({ total: 1, descendants: 0, blocked: undefined });
+    const catalog = [node("r", 1, { phase: "ready" }), node("c1", 2, { parent: "r", phase: "ready" }), node("c2", 3, { parent: "r" })];
+    expect(planSubtree(catalog, "r")).toEqual({ total: 3, descendants: 2, blocked: undefined });
+  });
+
+  it("待命的会话还有消息没被确认：原因是消息未确认（不是“在待命”）；下级里这样的也一样", () => {
+    expect(planSubtree([node("a", 1, { phase: "ready", pending: 1 })], "a")).toEqual({ total: 1, descendants: 0, blocked: { reason: "pending", n: 1 } });
+    const catalog = [node("r", 1), node("c", 2, { parent: "r", phase: "ready", pending: 2 })];
+    expect(planSubtree(catalog, "r")).toEqual({ total: 2, descendants: 1, blocked: { reason: "pending", n: 1 } });
   });
 });
 
@@ -98,11 +113,42 @@ describe("pickArchivable：页头“归档已完成会话”与“归档整个�
     expect(pick.blocked).toEqual({ reason: "working", n: 1 });
   });
 
-  it("待命（ready）不算已结束：它不能归档，名下已结束的下级照样可以", () => {
+  it("待命（ready）与已结束的一样可以归档：只选最上层，名下的下级随它一起走", () => {
     const range = [node("r", 1, { phase: "ready" }), node("c", 2, { parent: "r" })];
     const pick = pickArchivable(range, range);
+    expect(pick.ids).toEqual(["r"]);
+    expect(pick.changed).toEqual(["r", "c"]);
+    expect(pick.carried).toBe(1);
+    expect(pick.kept).toBe(0);
+    expect(pick.blocked).toBeUndefined();
+  });
+
+  it("待命的下级随已结束的上级一起走；几个互不相干的待命会话各选各的", () => {
+    const range = [node("r", 1), node("c", 2, { parent: "r", phase: "ready" }), node("a", 3, { phase: "ready" }), node("b", 4, { phase: "ready" })];
+    const pick = pickArchivable(range, range);
+    expect(pick.ids).toEqual(["r", "a", "b"]);
+    expect(pick.changed).toEqual(["r", "c", "a", "b"]);
+    expect(pick.carried).toBe(1);
+    expect(pick.kept).toBe(0);
+    expect(pick.blocked).toBeUndefined();
+  });
+
+  it("待命但消息没被确认的会话挡着：原因是消息未确认；名下已结束的下级照样可以单独归档", () => {
+    const range = [node("r", 1, { phase: "ready", pending: 1 }), node("c", 2, { parent: "r" })];
+    const pick = pickArchivable(range, range);
     expect(pick.ids).toEqual(["c"]);
-    expect(pick.blocked).toEqual({ reason: "idle", n: 1 });
+    expect(pick.changed).toEqual(["c"]);
+    expect(pick.kept).toBe(1);
+    expect(pick.blocked).toEqual({ reason: "pending", n: 1 });
+  });
+
+  it("只有一个待命、消息又没被确认的会话：没有可归档的，原因是消息未确认", () => {
+    const range = [node("w", 1, { phase: "ready", pending: 2 })];
+    const pick = pickArchivable(range, range);
+    expect(pick.ids).toEqual([]);
+    expect(pick.changed).toEqual([]);
+    expect(pick.kept).toBe(1);
+    expect(pick.blocked).toEqual({ reason: "pending", n: 1 });
   });
 
   it("阶段已结束但还有消息没被确认的，也不算已结束", () => {
@@ -163,6 +209,24 @@ describe("pickSelected：多选里的“归档所选”", () => {
     expect(pick.changed).toEqual([]);
     expect(pick.kept).toBe(1);
     expect(pick.blocked).toEqual({ reason: "working", n: 1 });
+  });
+
+  it("选中的待命（ready）会话也能归档：各自连同整棵子树一起走，下级算 carried，没有挡着的", () => {
+    const catalog = [node("r", 1, { phase: "ready" }), node("c", 2, { parent: "r", phase: "ready" }), node("x", 3, { phase: "ready" })];
+    const pick = pickSelected([catalog[0]!, catalog[2]!], catalog);
+    expect(pick.ids).toEqual(["r", "x"]);
+    expect(pick.changed).toEqual(["r", "c", "x"]);
+    expect(pick.carried).toBe(1);
+    expect(pick.kept).toBe(0);
+    expect(pick.blocked).toBeUndefined();
+  });
+
+  it("选中的待命会话消息还没被确认：没有可归档的，原因是消息未确认", () => {
+    const catalog = [node("w", 1, { phase: "ready", pending: 1 })];
+    const pick = pickSelected(catalog, catalog);
+    expect(pick.changed).toEqual([]);
+    expect(pick.kept).toBe(1);
+    expect(pick.blocked).toEqual({ reason: "pending", n: 1 });
   });
 });
 

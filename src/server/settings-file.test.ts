@@ -233,6 +233,49 @@ describe("settings.json 的解码与编码（settings-file.ts）", () => {
   });
 });
 
+describe("Codex config overrides", () => {
+  it("treats a missing or empty setting as no overrides", async () => {
+    const { file } = await home();
+    const warn = vi.fn();
+    const store = await SettingsStore.open(file, { ...silentLogger, warn });
+    expect(await store.codexConfigOverrides()).toEqual([]);
+    await writeFile(file, JSON.stringify({ version: 1, codexConfigOverrides: [] }));
+    expect(await store.codexConfigOverrides()).toEqual([]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("ignores the entire invalid list, logs the field, and preserves its stored value", async () => {
+    const { file } = await home();
+    const warn = vi.fn();
+    const store = await SettingsStore.open(file, { ...silentLogger, warn });
+    const invalid = [null, "unknown=false", ["ok=true", 4], ["no-assignment"], [" =false"], ["--option=false"],
+      ["option=false\nother=true"], ["option=hello\u0000world"], ["a=" + "x".repeat(511)], Array(17).fill("option=1")];
+    for (const codexConfigOverrides of invalid) {
+      warn.mockClear();
+      await writeFile(file, JSON.stringify({ version: 1, codexConfigOverrides }));
+      expect(await store.codexConfigOverrides()).toEqual([]);
+      expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("invalid codexConfigOverrides"), { file });
+    }
+    await store.setConcurrency(8);
+    expect(await readJson(file)).toMatchObject({ codexConfigOverrides: invalid.at(-1), maxConcurrentRuns: 8 });
+  });
+
+  it("logs unreadable settings and starts without overrides", async () => {
+    const { file } = await home();
+    const warn = vi.fn();
+    const store = await SettingsStore.open(file, { ...silentLogger, warn });
+    await writeFile(file, "{");
+    expect(await store.codexConfigOverrides()).toEqual([]);
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("could not read Codex config overrides"), { file, reason: "not valid JSON" });
+
+    await unlink(file);
+    await mkdir(file);
+    warn.mockClear();
+    expect(await store.codexConfigOverrides()).toEqual([]);
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("could not read Codex config overrides"), { file, error: expect.any(Error) });
+  });
+});
+
 describe("SettingsStore 的提交点：落盘", () => {
   it("落盘的是 encodeFile 的文本（缩进两格、末尾换行），目录里只有 settings.json", async () => {
     const { dir, file } = await home();

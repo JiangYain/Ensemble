@@ -7,6 +7,8 @@ import { AT, CAP, FakeHub, HEAD, UP, answered, fake, prepare, ref, rejection, su
 /**
  * 会话引用的展开（二）：取不到的部分、拒绝与额度。取不到的部分写明原因，不留空也不编；拒绝都说明白，不悄悄丢内容；
  * 额度是一次委派最多引用多少个会话，以及每一块和合成后的整段提示各自的上限。
+ * 拒绝只有不存在（`not_found`）、引用太多与提示太长（`context_too_large`）和读不稳（`conflict`、`internal`）：引用还在进行的会话不再拒绝，
+ * 交出去的是已经记录的部分，那一组在 context-refs.active.test.ts。
  * 注入文本在 context-refs.test.ts，合并与单块渲染在 context-refs.merge.test.ts；假中枢与造数据的辅助见 context-refs.fixtures.ts。
  */
 
@@ -50,6 +52,8 @@ describe("prepareSessionContext：取不到的部分如实说，不留空也不�
 
     expect(prepared.receipts[0]?.phase).toBe(phase);
     expect(prepared.prompt).toContain(`phase "${phase}"`);
+    // 没有进行中的说法：那一行与“so far”的标题只属于取样时还没有结束的会话（见 context-refs.active.test.ts）。
+    expect(prepared.prompt).not.toContain("In progress:");
   });
 });
 
@@ -68,57 +72,15 @@ describe("prepareSessionContext：拒绝（都说明白，不悄悄丢内容）"
     expect(hub.reads).toEqual([]);
   });
 
-  it.each(["starting", "queued", "running"] as const)("引用的会话是 %s：拒绝，点名并写明阶段，不读任何日志", async (phase) => {
-    const hub = new FakeHub(answered(UP, { phase }));
+  it("不存在的会话与进行中的会话一起引用：只因为不存在而拒绝，进行中的那个不受牵连，也没有读任何日志", async () => {
+    const hub = new FakeHub(answered("ses_a", { phase: "running" }), answered("ses_b", { phase: "queued" }));
 
-    const error = await rejection(prepare(hub, [ref(UP)]));
-
-    expect(error.code).toBe("context_session_active");
-    expect(error.status).toBe(409);
-    expect(error.message).toBe(
-      `Session ses_up (${phase}) is still in progress, so its output is not final and cannot be handed over yet. Wait for it to finish, then delegate again.`,
-    );
-    expect(error.details).toEqual({ via: "context", sessions: [{ sessionId: UP, phase }] });
-    expect(hub.reads).toEqual([]);
-  });
-
-  it("好几个会话都还在进行：一次点名全部，不是改一个再撞下一个", async () => {
-    const hub = new FakeHub(answered("ses_a", { phase: "running" }), answered("ses_b", { phase: "queued" }), answered("ses_c"));
-
-    const error = await rejection(prepare(hub, [ref("ses_a"), ref("ses_b"), ref("ses_c")]));
-
-    expect(error.message).toBe(
-      "Sessions ses_a (running), ses_b (queued) are still in progress, so their output is not final and cannot be handed over yet. Wait for them to finish, then delegate again.",
-    );
-    expect(error.details).toEqual({
-      via: "context",
-      sessions: [
-        { sessionId: "ses_a", phase: "running" },
-        { sessionId: "ses_b", phase: "queued" },
-      ],
-    });
-  });
-
-  it("不存在与进行中同时出现：先说不存在", async () => {
-    const hub = new FakeHub(answered("ses_a", { phase: "running" }));
-
-    const error = await rejection(prepare(hub, [ref("ses_a"), ref("ses_ghost")]));
+    const error = await rejection(prepare(hub, [ref("ses_a"), ref("ses_ghost"), ref("ses_b")]));
 
     expect(error.code).toBe("not_found");
-  });
-
-  it("读冷会话的期间，另一个已经定稿的引用又开始运行了：读完之后重新核对，照样拒绝", async () => {
-    const cold = answered("ses_a");
-    const hot = answered("ses_b", { hot: true });
-    const hub = new FakeHub(cold, hot);
-    hub.onRead = () => {
-      hot.summary = { ...hot.summary, phase: "running" };
-    };
-
-    const error = await rejection(prepare(hub, [ref("ses_a"), ref("ses_b")]));
-
-    expect(error.code).toBe("context_session_active");
-    expect(error.details).toEqual({ via: "context", sessions: [{ sessionId: "ses_b", phase: "running" }] });
+    expect(error.message).toBe("Session ses_ghost referenced in context does not exist.");
+    expect(error.details).toEqual({ via: "context", sessionIds: ["ses_ghost"] });
+    expect(hub.reads).toEqual([]);
   });
 
   it("读冷会话的期间它又有了新事件：重读，交出去的是读完那一刻的最新内容，阶段与事件取自同一个时刻", async () => {

@@ -18,7 +18,7 @@ export interface MountOptions {
   padding?: { top: number; right: number; bottom: number; left: number };
   onCamera?: (camera: Readonly<Camera>, userMoved: boolean) => void;
   onPositions?: (custom: boolean) => void;
-  /** 每次布局之后：现在的排布与全新规划不同（见 HeldLayout.drifted），“重新排列”有东西可排。 */
+  /** 每次布局之后：现在的排布是否与同一次全新规划不同（见 HeldLayout.drifted；比例尺按钮已常驻，保留供引擎状态观察与测试）。 */
   onArrangement?: (drifted: boolean) => void;
   onSelection?: (count: number) => void;
 }

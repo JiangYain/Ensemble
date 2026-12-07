@@ -32,12 +32,22 @@ interface Fact {
   notes: string[];
 }
 
+const ACTIVE_RUN_STATUS = new Set(["queued", "starting", "running"]);
+
 function resultFact(sample: HandoffSample, t: TFunction): Fact | undefined {
   const fact = sample.result;
   if (!fact) return undefined;
   if (!fact.found) return { main: t("handoff.noResult"), notes: [t(NO_RESULT_KEY[fact.reason])] };
   const notes = [t("handoff.fromRun", { run: fact.runIndex, runs: sample.runCount })];
-  if (fact.latest) notes.push(t("handoff.laterNone", { run: fact.latest.runIndex }));
+  if (fact.inProgress) notes.push(t("handoff.partial"));
+  if (fact.latest) {
+    notes.push(
+      t(ACTIVE_RUN_STATUS.has(fact.latest.status) ? "handoff.laterNoneYet" : "handoff.laterNone", {
+        run: fact.latest.runIndex,
+      }),
+    );
+  }
+  if (fact.earlierFinal) notes.push(t("handoff.earlierFinal", { run: fact.earlierFinal.runIndex }));
   if (fact.label === "unlabeled") notes.push(t("handoff.notFinal"));
   if (fact.sentChars < fact.chars) notes.push(t("handoff.cut", { sent: fact.sentChars, n: fact.chars }));
   return { main: t("handoff.chars", { n: fact.sentChars }), notes };

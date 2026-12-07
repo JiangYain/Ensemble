@@ -21,6 +21,7 @@ import "./styles/model-pick.css";
 import "./styles/overlays.css";
 import "./styles/limits.css";
 import "./styles/profiles.css";
+import "./styles/version.css";
 import "./styles/archive.css";
 import "./styles/handoff.css";
 import "./styles/editorial.css";

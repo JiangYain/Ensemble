@@ -269,7 +269,7 @@ function OpenBody({ item, sessionId, onSettled }: { item: QuestionItem; sessionI
           data-tip={!ready && !working ? t("question.needAnswer") : undefined}
           onClick={() => void submit("answer")}
         >
-          {busy === "answer" ? <Spinner size={14} /> : <Icon name="arrowUp" size={14} strokeWidth={2.2} />}
+          {busy === "answer" ? <Spinner size={16} /> : <Icon name="arrowUp" size={14} strokeWidth={2.2} />}
           {t("question.answer")}
         </button>
         <button type="button" className="btn q-decline-btn" disabled={working} aria-busy={busy === "decline" || undefined} data-tip={t("question.declineTip")} onClick={() => void submit("decline")}>
@@ -284,7 +284,7 @@ function OpenBody({ item, sessionId, onSettled }: { item: QuestionItem; sessionI
             </span>
           ) : busy ? (
             <span className="q-sending">
-              <Spinner size={12} />
+              <Spinner size={16} />
               <span>{t("question.sending")}</span>
             </span>
           ) : null}

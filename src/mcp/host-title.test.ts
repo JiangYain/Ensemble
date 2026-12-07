@@ -440,7 +440,7 @@ describe("不读的情况", () => {
     expect(await readHostTitle(origin("codex", undefined), options)).toBeUndefined();
     expect(await readHostTitle(origin("cursor", undefined), options)).toBeUndefined();
     expect(await readHostTitle(origin("claude", undefined), options)).toBeUndefined();
-    for (const host of ["vscode", "unknown"] as const) {
+    for (const host of ["antigravity", "vscode", "unknown"] as const) {
       expect(await readHostTitle(origin(host, "sess"), options)).toBeUndefined();
     }
   });

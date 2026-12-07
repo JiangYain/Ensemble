@@ -43,7 +43,7 @@ export function nodeMenuItems(summary: SessionSummary, t: TFunction): MenuItem[]
  * 导出 Markdown：一次点击直接下载（见 lib/archive.exportReport）。
  * 单个会话是默认项（摘要）；有下级时另有一项带上整棵任务树；“含工具输出”是单独的、非默认的一项——文件会大得多，不做成一键的默认。
  * 下级个数数的是现在能看到的摘要，有找不到的（例如已归档、还没加载）就不写数字，免得写出一个偏小的“确切值”。
- * “已归档”视图每一行的导出菜单也用这一份，所以会话菜单与归档列表里的导出入口永远一致。
+ * 设置“历史”分区里已归档列表每一行的导出菜单也用这一份，所以会话菜单与归档列表里的导出入口永远一致。
  */
 export function exportMenuItems(summary: SessionSummary, t: TFunction): MenuItem[] {
   const { count, complete } = descendantsOf(summary, (id) => summaryById(store.get(), id));
@@ -64,7 +64,7 @@ export function exportMenuItems(summary: SessionSummary, t: TFunction): MenuItem
 
 /**
  * 归档 / 取消归档。归档按子树：连同它的所有下级一起走，所以标签里写明下级个数（现在未归档的那些）；
- * 子树里有会话还没结束就禁用并写明真实原因（在工作 / 待命 / 消息未确认，数字来自摘要）。网页只做预判，真正的裁决在服务端。
+ * 子树里有会话仍在工作或有未确认消息就禁用并写明真实原因（待命且无未确认消息可归档，数字来自摘要）。网页只做预判，真正的裁决在服务端。
  * 已归档的会话（聚焦页里）给“取消归档”。上一个归档动作在途时禁用，免得连点。
  */
 function archiveMenuItem(summary: SessionSummary, t: TFunction): MenuItem {

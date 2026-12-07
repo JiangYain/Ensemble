@@ -6,7 +6,7 @@ import { deriveTitle, isoNow } from "@shared/format";
 import { hasSessionRefs, type ContextRefReceipt } from "@shared/handoff";
 import { newId } from "@shared/ids";
 import { parentFields } from "@shared/lineage";
-import { decideModel, type ModelDecision } from "@shared/models";
+import { decideFast, decideModel, type FastDecision, type ModelDecision } from "@shared/models";
 import type { SessionState } from "@shared/projection";
 import type { AnswerInput, QuestionId } from "@shared/questions";
 import type {
@@ -52,6 +52,8 @@ export interface DelegateInput {
   model?: string;
   effort?: string;
   access?: AccessLevel;
+  /** true 要 Fast，false 要标准速度，省略交给用户对这个执行端设的策略；规则见 shared/models.ts 的 decideFast。 */
+  fast?: boolean;
   context?: ContextItem[];
   origin: Origin;
   parentSessionId?: SessionId;
@@ -206,7 +208,13 @@ export class SessionManager {
     // 在创建会话前完成校验并固定模型与档位，不让排队后的原生启动再次决定默认模型或默认档位。
     const decision = decideModel(info, input.model, input.effort);
     if (!decision.ok) throw modelNotAllowed(input.harness, input.model, input.effort, decision);
-    const { model, effort } = decision;
+    const speed = decideFast(info, decision, input.fast);
+    if (!speed.ok) throw fastRefused(input.harness, speed);
+    const { effort } = decision;
+    // 要用 Fast 就固定到做过支持判断的那个模型（没点名时是默认规则选出的），不让原生启动再挑一个不支持的。
+    const model = speed.fast ? (decision.model ?? speed.target) : decision.model;
+    // Codex 的每次委派都存解析后的结果（不支持也是 false，不是缺省）；其他执行端没有这一项。
+    const requestedFast = speed.fast;
     // 会话引用（`context` 里的 session 条目）：要读上游会话自己的事件日志，冷会话的日志在磁盘上（有 await），
     // 所以必须排在下面“判重到创建”那段同步代码之前。展开不改任何会话。
     // 没有会话引用的委派不经过这里，下面的流程与以前一模一样。
@@ -224,7 +232,7 @@ export class SessionManager {
 
     // 检查与下面的创建之间不能有 await：并发的相同请求依靠“先到的会话已经登记在中枢里”来互相发现。
     const wanted = {
-      originKey: input.origin.key, harness: input.harness, cwd, task: text, model, effort, access,
+      originKey: input.origin.key, harness: input.harness, cwd, task: text, model, effort, access, fast: requestedFast,
       // 有会话引用时是展开之后的上下文（同一会话的多条已合并，带着取样事实）；判重只比较其中“请求了什么”的部分，见 dedupe.ts。
       context: prepared?.context ?? input.context ?? [], parentSessionId: parentIds[0], ...(parentIds.length > 1 ? { parentSessionIds: parentIds } : {}),
     };
@@ -247,6 +255,8 @@ export class SessionManager {
       id, title: input.title?.trim() || deriveTitle(text), harness: input.harness, runtime: executor.runtime,
       ...(model ? { model: { requested: model } } : {}),
       ...(effort ? { effort } : {}),
+      // 只记请求；`meta.fast` 是执行端确认过的实际档位，只有它回报了才写。
+      ...(requestedFast === undefined ? {} : { requestedFast }),
       access, accessEnforcement: enforcement, cwd, origin: input.origin,
       // 没有上级：两个字段都不写；一个上级：只写 parentSessionId（与原来一字不差）；多个：再多一个完整的 parentSessionIds。
       ...parentFields(parentIds),
@@ -550,6 +560,27 @@ function modelNotAllowed(
   return new EnsembleError("model_not_allowed",
     "Model \"" + requested + "\" is not allowed for harness \"" + harness + "\". Allowed: " + decision.allowed.join(", ") + ". The user chooses these " + where + ".",
     { harness, requested, allowed: decision.allowed });
+}
+
+/** 明确要 Fast 却不行：说明卡在哪（执行端 / 用户禁用 / 模型不支持或无从确认）、能改选哪些模型，以及不要 Fast 就能照常委派。 */
+function fastRefused(harness: HarnessId, refusal: Extract<FastDecision, { ok: false }>): EnsembleError {
+  const way = "Omit fast (or pass fast: false) to run at standard speed.";
+  if (refusal.reason === "fast_disabled") {
+    return new EnsembleError("fast_disabled",
+      `Fast mode is disabled for harness "${harness}" in Ensemble's executor settings, so fast: true cannot be used. ${way} Only the user can enable it there.`,
+      { harness });
+  }
+  const { why, target, fastModels } = refusal;
+  const reason = why === "harness"
+    ? `Harness "${harness}" has no Fast mode: only Codex does.`
+    : target === undefined
+      ? `Ensemble cannot tell which model harness "${harness}" would use by default, so it cannot confirm that Fast mode is available. Name a model that supports it.`
+      : why === "model"
+        ? `Model "${target}" does not support Fast mode on harness "${harness}".`
+        : `Ensemble cannot confirm that model "${target}" supports Fast mode: harness "${harness}" does not report it for that model.`;
+  const instead = fastModels.length > 0 ? ` Models that support it: ${fastModels.join(", ")}.` : "";
+  return new EnsembleError("fast_unsupported", `${reason}${instead} ${way}`,
+    { harness, why, ...(target === undefined || why === "harness" ? {} : { model: target }), fastModels });
 }
 
 /** 委派入口用：工作目录必须是存在的绝对目录路径，返回规范化后的路径。 */

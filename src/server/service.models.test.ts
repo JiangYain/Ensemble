@@ -4,13 +4,16 @@
  * 服务的安全、静态托管与生命周期在 service.test.ts；委派在 service.delegation.test.ts；改挂上级在 service.relink.test.ts。
  */
 
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { ENV } from "@shared/constants";
 import type { StateSnapshot } from "@shared/protocol";
 import { testOrigin } from "@shared/testing";
-import type { RunningService } from "./service";
+import { silentLogger } from "./logger";
+import { startService, type RunningService } from "./service";
 import { api, boot, closeServices, openStream, stopService, tempHome, type Api } from "./service.fixtures";
 import { delegate } from "./service.http.fixtures";
 import { ManualExecutor, until } from "./testing";
@@ -41,6 +44,56 @@ describe("executor model settings", () => {
     expect(state.harnesses.find((h) => h.id === "pi")?.allowedModels).toEqual(["fixture-deep"]);
     // 别的执行端不受影响。
     expect(await allowedIn(client, "cursor")).toBeUndefined();
+  });
+
+  it("uses the latest Codex overrides at launch and carries them through a model settings PUT", async () => {
+    const home = tempHome();
+    const file = join(home, "settings.json");
+    const codexLog = join(home, "codex.jsonl");
+    const original = ["features.example=false", 'config.example="two words"'];
+    const edited = ["features.example=true", 'config.example=["a b","c"]'];
+    writeFileSync(file, JSON.stringify({ version: 1, codexConfigOverrides: original }));
+    writeFileSync(codexLog, "");
+    const service = await startService({
+      home, port: 0, webRoot: null, log: silentLogger, idleExitMs: 0,
+      env: {
+        ...process.env,
+        ENSEMBLE_HOME: home,
+        [ENV.fixture]: "cursor,pi,claude,opencode,dsh,agy",
+        [ENV.codexBin]: fileURLToPath(new URL("../../test/fixtures/fake-codex.mjs", import.meta.url)),
+        FAKE_CODEX_LOG: codexLog,
+      },
+    });
+    try {
+      const client = api(service);
+      const launches = (): Array<{ argv?: string[]; parent?: string | null }> =>
+        readFileSync(codexLog, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
+      const originalArgs = ["app-server", "-c", original[0], "-c", original[1]];
+      const editedArgs = ["app-server", "-c", edited[0], "-c", edited[1]];
+      const catalog = await client.get("/api/harnesses");
+      expect(catalog.status).toBe(200);
+      expect(await client.json(catalog)).not.toHaveProperty("codexConfigOverrides");
+      expect(launches().find((line) => line.argv)?.argv).toEqual(originalArgs);
+
+      const first = await delegate(client, "[fake:long] original config", { harness: "codex" });
+      expect(first.response.status).toBe(201);
+      await until(() => service.hub.summary(first.body.sessionId)?.phase === "running");
+      expect(launches().find((line) => line.parent === first.body.sessionId)?.argv).toEqual(originalArgs);
+
+      writeFileSync(file, JSON.stringify({ version: 1, codexConfigOverrides: edited }));
+      const second = await delegate(client, "[fake:basic] edited config", { harness: "codex" });
+      expect(second.response.status).toBe(201);
+      await until(() => launches().some((line) => line.parent === second.body.sessionId));
+      expect(launches().find((line) => line.parent === second.body.sessionId)?.argv).toEqual(editedArgs);
+      expect(service.hub.summary(first.body.sessionId)?.phase).toBe("running");
+
+      expect((await setModels(client, "pi", ["fixture-fast"])).status).toBe(200);
+      expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({
+        codexConfigOverrides: edited, harnesses: { pi: { allowedModels: ["fixture-fast"] } },
+      });
+    } finally {
+      await service.close("test");
+    }
   });
 
   it("pushes the new list to open pages at once", async () => {

@@ -105,6 +105,14 @@ function shiftOf(plan: SceneLayout, memory: AutoMemory): Point | undefined {
  */
 const raiseTo = (x: number, min: number, pitch: number): number => (x >= min - 0.01 ? x : x + Math.ceil((min - x) / pitch - 1e-9) * pitch);
 
+/** 新会话按画布上已固定的来源位置留出左侧一列。新规划里的来源可能已经换列。 */
+function firstSessionX(node: LayoutNode, board: Board): number {
+  if (node.kind !== "agent") return -Infinity;
+  const id = board.familyOf(node.id)?.origin;
+  const origin = id ? board.rects.get(id) : undefined;
+  return origin ? origin.x + origin.w + cellsFor(node.w === NODE.agentWCompact).gapX : -Infinity;
+}
+
 /** 汇聚的会话要落在同一来源块里每个上级的右边：返回这条横向下限（没有上级约束就是 -Infinity）。 */
 function rightOfParents(node: LayoutNode, board: Board): number {
   const own = board.familyOf(node.id)?.origin;
@@ -168,8 +176,9 @@ function growOf(node: LayoutNode, board: Board, memory: AutoMemory, area?: Area)
  */
 function slotFor(node: LayoutNode, board: Board, memory: AutoMemory, area?: Area): Rect {
   const at = (point: Point): Rect => ({ x: point.x, y: point.y, w: node.w, h: node.h });
+  const minX = Math.max(firstSessionX(node, board), rightOfParents(node, board));
   const grown = growOf(node, board, memory, area);
-  if (grown) return at(grown);
+  if (grown && grown.x >= minX) return at(grown);
   const size = { w: node.w, h: node.h };
   const steps = stepsOf(node, memory);
   const family = node.kind === "agent" ? board.familyOf(node.id) : undefined;
@@ -183,7 +192,6 @@ function slotFor(node: LayoutNode, board: Board, memory: AutoMemory, area?: Area
   /** 落点定了：满了就改去右边新开的一列。 */
   const settle = (spot: Point): Rect => at((column && area ? asideOf(node, column, spot, board, memory, area) : undefined) ?? spot);
 
-  const minX = rightOfParents(node, board);
   const all = unionOf(obstacles);
   if (ideal) {
     // 规划给的理想位置若在第一排之上（比如上级在第一排、而规划把它的子会话居中摆在上级两边），也落回第一排。
@@ -267,7 +275,7 @@ export function holdLayout(plan: SceneLayout, memory: AutoMemory | undefined, is
     for (const node of fresh) {
       const planned = { x: node.x - shift.x, y: node.y - shift.y, w: node.w, h: node.h };
       // 规划给的位置也不能占别家的待用格（见 Board.holesFor）：那是别家子列的下一格。
-      if (!isFree(planned, planned, [...board.cards, ...board.holesFor(node)], 0)) continue;
+      if (planned.x < firstSessionX(node, board) || !isFree(planned, planned, [...board.cards, ...board.holesFor(node)], 0)) continue;
       if (yields(node, planned, board, memory, area)) break;
       board.put(node.id, planned);
       placed.add(node.id);

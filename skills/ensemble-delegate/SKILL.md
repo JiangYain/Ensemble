@@ -1,11 +1,11 @@
 ---
 name: ensemble-delegate
-description: Delegate work to full external agent sessions (Cursor, Codex, Pi, Claude Code, OpenCode, DSH) through Ensemble and let the user watch and steer them in a localhost panel. Use when the user asks to hand a task to one of these harnesses, run several agents in parallel, get an independent second opinion or review, or says 委派 / 派发 / 用 Ensemble / 子 Agent / sub-agent.
+description: Delegate work to full external agent sessions (Cursor, Codex, Pi, Claude Code, OpenCode, DSH, Antigravity CLI) through Ensemble and let the user watch and steer them in a localhost panel. Use when the user asks to hand a task to one of these harnesses, run several agents in parallel, get an independent second opinion or review, or says 委派 / 派发 / 用 Ensemble / 子 Agent / sub-agent.
 ---
 
 # 用 Ensemble 委派工作
 
-Ensemble 把任务交给**完整的外部 Harness 会话**（Cursor、Codex、Pi、Claude Code、OpenCode、DSH）。这些会话在后台独立运行，拥有自己的工具、文件访问和上下文；用户在 localhost 面板里能看到每个会话收到的任务、使用的模型、正在执行的步骤和消息，并可以随时直接纠正或停止。
+Ensemble 把任务交给**完整的外部 Harness 会话**（Cursor、Codex、Pi、Claude Code、OpenCode、DSH、Antigravity CLI）。这些会话在后台独立运行，拥有自己的工具、文件访问和上下文；用户在 localhost 面板里能看到每个会话收到的任务、使用的模型、正在执行的步骤和消息，并可以随时直接纠正或停止。
 
 你（主 Agent）留在原来的会话里。面板把主 Agent 显示为来源卡，把被委派的会话显示为执行节点。
 
@@ -28,13 +28,29 @@ Ensemble 把任务交给**完整的外部 Harness 会话**（Cursor、Codex、Pi
 
 ## 用户定义的角色（`profile`）
 
-用户可以在 Ensemble 设置的「角色」里，把一组（执行端、模型、推理强度、访问权限）起一个短名字，比如 `verify`。有角色时，`harnesses` 的末尾会逐行列出它们：每行写着这个角色固定了什么，以及 `usable now` 或 `NOT usable now`（附原因）。没有定义角色时 `harnesses` 里什么也不会多出来，这一节与你无关。
+用户可以在 Ensemble 设置的「角色」里，把一组（执行端、模型、推理强度、Fast、访问权限）起一个短名字，比如 `verify`。有角色时，`harnesses` 的末尾会逐行列出它们：每行写着这个角色固定了什么，以及 `usable now` 或 `NOT usable now`（附原因）。没有定义角色时 `harnesses` 里什么也不会多出来，这一节与你无关。
 
 - **什么时候用**：用户点名要某个角色，或 `harnesses` 列出的角色里有一个的名字明显对应这次的活（例如 `verify` 对应独立验收），就传 `profile`，不要自己再挑执行端与模型——那是用户事先定好的选择，换模型世代、换执行端时他只改一次设置。用户这一次明确指定了执行端或模型，按用户说的来。名字只能取 `harnesses` 里列出的，不要编、不要猜。
 - **怎么用**：`delegate` 传 `profile="verify"`，`harness` 可以不写。`task`、`context`、`cwd` 照常写，角色不替你写任务说明。
-- **覆盖**：你显式传的 `harness`、`model`、`effort`、`access` 按字段覆盖角色；换了 `harness` 时角色的模型与推理强度不会被带过去（它们属于原来的执行端），换了 `model` 时角色的推理强度同样不带；没覆盖的仍按角色。没有理由就别覆盖——尤其不要把角色定为 `read_only` 的活改成 `full`。
+- **覆盖**：你显式传的 `harness`、`model`、`effort`、`fast`、`access` 按字段覆盖角色；换了 `harness` 时角色的模型与推理强度不会被带过去（它们属于原来的执行端），换了 `model` 时角色的推理强度同样不带。Fast 只在同一执行端、且新模型也支持时沿用。没有理由就别覆盖——尤其不要把角色定为 `read_only` 的活改成 `full`。
 - **回执**：返回里多一行 `role "verify": …`，写明每个字段取自哪里（角色、你的调用、默认），以及角色里写了但这次没用上的取值。向用户转述时照这一行说实际用了什么，不要只说“用了 verify”。
 - **被拒绝时**：角色不存在（返回 `There is no role named …`，并列出用户定义过的名字），或此刻用不了（返回 `Role "…" cannot be used …`，写明原因），Ensemble 不会退回默认值悄悄派发。不要换个写法反复重试同一个角色，也不要在用户不知情时改用别的执行端或模型：把原因告诉用户（多半要他到设置的「角色」里改，或在「执行端」里开放模型）；用户同意换、或者本来就没有限定，再显式传 `harness`（与 `model`）重新派发。标着 `NOT usable now` 的角色先别选。设置文件整个读不出来是例外：这时 `harnesses` 的角色一栏写 `Roles: unavailable — …`，所有委派都被拒绝（带 `profile` 的返回 `Role "…" cannot be resolved: …`，不带的返回 `Ensemble could not read settings.json. …`），显式传 `harness` 也一样；换写法绕不过去，把原因告诉用户，请他恢复设置文件并重启 Ensemble。
+
+## 选择 Codex Fast
+
+先看 `harnesses` 列出的模型和 Fast 策略。Ensemble 的内置默认是标准速度，即使本机 Codex 开了 Fast 也是如此。省略 `fast` 时先看角色是否固定速度，再看执行端设置。
+
+- `fast: true` 用于用户允许且目录标明支持 Fast 的 Codex 模型。速度和额外用量以该模型的目录说明为准。
+- `fast: false` 明确使用标准速度，包括覆盖默认开启 Fast 的设置或角色。
+- 如果旧服务缺少 `fast-mode`，显式指定任一值都会在派发前被拒绝。向用户转述重启提示，保留原请求的速度约束。
+
+## 委派给 Antigravity CLI（`agy`）
+
+`harness: "agy"` 是 **Antigravity CLI** 执行端：Ensemble 直接连接官方 `agy acp`，被委派的是一段完整的 Antigravity CLI 会话。它与“从 Antigravity 桌面端发起委派”是两件事——后者是**发起端**（画布上的来源卡），前者是**执行端**（会话节点，名字写 Antigravity CLI）。
+
+- 用户点名 Antigravity CLI 或 `agy` 时传 `harness: "agy"`（或他定义的对应角色，见上文）。可选模型、推理强度、访问级别与能力以 `harnesses` 的输出为准，不要自己猜。
+- `needs_setup` 时（`agy` 没装、没登录，或版本没有 `agy acp`）把工具返回的提示原样告诉用户，重试没有用。
+- 旧服务缺少 `agy-harness` 时，派发 `agy` 会在发出之前被拒绝（没有会话被创建）。向用户转述重启提示，或改用别的执行端。
 
 ## 宿主没告诉 Ensemble 当前是哪个对话时：传 `conversationId`
 
@@ -48,7 +64,7 @@ Ensemble 把任务交给**完整的外部 Harness 会话**（Cursor、Codex、Pi
 
 ## 不要重复派发同一份任务
 
-- 服务端会挡掉短时间内的重复委派：同一个对话在 2 分钟内再次提交本质上相同的 `delegate`（执行端、目录、任务原文、模型与档位、访问级别、上下文、上级会话都一样；标题不算），不会新建会话，而是返回已经存在的那一个。
+- 服务端会挡掉短时间内的重复委派：同一个对话在 2 分钟内再次提交本质上相同的 `delegate`（执行端、目录、任务原文、模型与档位、解析后的 Fast 选择、访问级别、上下文、上级会话都一样；标题不算），不会新建会话，而是返回已经存在的那一个。
 - 命中时返回文本以 `Not delegated again` 开头，写明那个会话是几秒前创建的、当前处于什么阶段；`structuredContent` 里带 `duplicate: true` 和那个会话真实的 `sessionId`、`runId`、`panelUrl`。把它当作你要的会话：用 `wait` 等它，或在它已完成时用 `read` 取结果；**不要**再调用一次 `delegate`。命中的会话可能已经被归档（回执里有一行 `archived:`），命中本身不会取消它的归档，直接 `read` 取结果即可。
 - 失败、已取消、已关闭的会话不算，所以失败后立刻重试照常新建。
 - 只有确实要第二个一模一样的会话时（例如对同一份任务并行起多个同款 worker）才传 `allowDuplicate: true`。想让新会话做的事有一点不同，直接把任务写得不同即可，不需要这个参数。
@@ -68,11 +84,11 @@ delegate({
 
 - `include` 省略 = 只要最终回答（`result`）；`files` 是它改过的文件清单（路径与变更类型，没有 diff），`error` 是它最后一次失败的错误码与消息；`note` 是你对这次引用的一句说明，原样放在块里。
 - Ensemble 在你派发的那一刻读上游会话**自己的事件记录**，把原文逐字放进新会话的提示（块里带着出处：会话、执行端与模型、取样时刻、当时的阶段）；你在回执里看不到这段原文，它在新会话的提示里，面板的“传入的上下文”里能展开看。任务说明仍要写清新会话拿它做什么、验收标准是什么：引用只负责“交什么”，不替你写“做什么”。
-- **上游必须已经停下。** 它还在进行（启动中、排队、运行中）时，`delegate` 会被拒绝，错误里点名会话与阶段：先用 `wait` 等它结束，再用同样的 `context` 重新派发。引用不存在的会话也会被拒绝（用 `status` 查有效的编号）。已结束、失败、已取消、已停止、待命的会话都可以引用。
-- **看回执，不要想当然。** 回执里每个被引用的会话占一行，写明取自第几次运行、多少字符、有没有被截断、几个路径、哪次运行的什么错误。看到 `none`（没有结果、没有文件改动、没有失败记录）、`not marked final`（它从没把任何消息标为最终回答，交过去的只是它写的最后一条）或 `truncated`（超长，只交了开头）时，如实告诉用户，必要时对上游 `read` 核对，不要说成“已完整交接”。过程说明（commentary）从不当作结果交出去。
+- **上游还在进行时，交过去的只是已经记录的部分。** 它没结束（启动中、排队、运行中）也可以引用：Ensemble 交出的是取样那一刻**已经记录**的文字，可能停在半句话上，不是定稿；块里写明“仍在进行”和当时的阶段，回执那一行标着 `not finished: partial output`。取到之后就冻结，上游之后再写什么都不会补进去。要它的结论，就先 `wait` 等它结束再派发。引用不存在的会话会被拒绝（用 `status` 查有效的编号）。已结束、失败、已取消、已停止、待命的会话同样可以引用。
+- **看回执，不要想当然。** 回执里每个被引用的会话占一行，写明取自第几次运行、多少字符、有没有被截断、几个路径、哪次运行的什么错误。看到 `none`（没有结果、没有文件改动、没有失败记录）、`not marked final`（它从没把任何消息标为最终回答，交过去的只是它写的最后一条）、`truncated`（超长，只交了开头）、`not finished`（取样时那次运行或会话还没结束，只交了已记录的部分）或 `had a final answer, not copied`（取的是未结束那一轮已写下的文字，更早一轮标过最终回答、没有交）时，如实告诉用户，必要时对上游 `read` 核对，不要说成“已完整交接”。过程说明（commentary）从不当作结果交出去。
 - **只引用真正依赖的会话。** 一次最多 10 个不同的会话；一个结果超过 4 万字符会被截断（块里写明了），含引用的整份提示超过 20 万字符会被拒绝。内容很长时，用 `include` 只要需要的部分，或让上游先把摘要写进文件、再用 `file` 上下文指过去。
 - 引用**不会自己连线**：要在画布上画出承接关系，同时传 `follows`（见下一节）。同一个会话在 `context` 里写几次会合并成一条。
-- 旧版 Ensemble 服务不认识 `session` 条目：`delegate` 会在发出之前就告诉你“服务比插件旧”，请用户重启服务；急用时先 `read` 取回，再用 `text` 上下文传。其余四种上下文（`text`、`file`、`snippet`、`url`）不受影响。
+- 旧版 Ensemble 服务不认识 `session` 条目：`delegate` 会在发出之前就告诉你“服务比插件旧”，请用户重启服务；急用时先 `read` 取回，再用 `text` 上下文传。其余四种上下文（`text`、`file`、`snippet`、`url`）不受影响。稍旧一些的服务认得这种条目，却仍拒绝引用进行中的会话（错误码 `context_session_active`）：错误信息会写明服务比插件旧，这时先 `wait` 等上游结束再派，或请用户重启服务。
 
 ## 同一任务按交接顺序连线
 
@@ -169,7 +185,7 @@ delegate({
 | 工具 | 用途 |
 | --- | --- |
 | `harnesses` | 哪些执行端可用、模型列表、哪些能力经过验证；用户定义了角色时，末尾列出角色及此刻能不能用 |
-| `delegate` | 派发任务，立即返回会话 id 与面板地址；`profile="verify"` 按用户定义的角色派发（显式参数覆盖它）；`follows="ses_…"` 把它接在某个已有会话后面（传一组 id 表示汇聚：它依赖这几个会话的结果）；`context` 里的 `{ kind: "session", sessionId }` 把另一个已结束会话的最终回答（`include` 可加改动文件与最后一次失败）原样交给新会话，不必先 `read` 再转述 |
+| `delegate` | 派发任务，立即返回会话 id 与面板地址；`profile="verify"` 按用户定义的角色派发（显式参数覆盖它）；`follows="ses_…"` 把它接在某个已有会话后面（传一组 id 表示汇聚：它依赖这几个会话的结果）；`context` 里的 `{ kind: "session", sessionId }` 把另一个会话的最终回答（`include` 可加改动文件与最后一次失败；它还没结束时交的是已记录的部分）原样交给新会话，不必先 `read` 再转述 |
 | `wait` | 阻塞等待完成 / 用户介入 / 新的值得留意的提示 / 会话提出的问题（最长约 45 秒） |
 | `status` | 列出会话与进度（优先用 `wait`，不要轮询）。默认不列**已归档**的会话（用户或留存策略移出默认视图的已结束会话，记录都在，`read` 照常能读），末尾一行会写明略去了几个；要列出它们传 `includeArchived=true`，点名的 `sessionIds` 一律返回（标 `(archived)`） |
 | `read` | 读结果或过程记录；`view` 可只看失败 / 命令 / 改动文件，`afterSeq` 只读新进展，`sessionIds` 一次收回多个会话，`view="report"` 导出 Markdown 复盘报告 |

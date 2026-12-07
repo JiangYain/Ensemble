@@ -19,7 +19,7 @@ export const info = (id: HarnessId, patch: Partial<HarnessInfo> = {}): HarnessIn
   displayName: id,
   runtime: "native",
   status: "ready",
-  models: MODELS,
+  models: id === "codex" ? MODELS.map((model) => ({ ...model, supportsFast: model.id !== "m-plain" })) : MODELS,
   capabilities: TEST_CAPABILITIES,
   access: { read_only: { level: "enforced", mechanism: "test" }, full: { level: "enforced", mechanism: "test" } },
   checkedAt: "2026-01-01T00:00:00.000Z",
@@ -29,7 +29,7 @@ export const info = (id: HarnessId, patch: Partial<HarnessInfo> = {}): HarnessIn
 export const verify: ProfileEntry = { name: "verify", harness: "codex", model: "m-big", effort: "high", access: "read_only" };
 export const scout: ProfileEntry = { name: "scout", harness: "pi" };
 
-export type Field = "harness" | "model" | "effort" | "access";
+export type Field = "harness" | "model" | "effort" | "fast" | "access";
 
 /** 让已经就绪的 Promise 链都跑完。 */
 export const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));

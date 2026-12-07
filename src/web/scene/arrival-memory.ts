@@ -47,7 +47,7 @@ export class HeldLayout {
     return held.layout;
   }
 
-  /** 现在交出去的布局与最近一次的全新规划不一样（有会话卡留在原位、没跟着规划走）：这时“重新排列”才有东西可排，没拖过节点也要让用户点得到。 */
+  /** 现在交出去的布局与最近一次的全新规划是否不一样（有会话卡留在原位、没跟着规划走）。 */
   get drifted(): boolean {
     return this.drift;
   }

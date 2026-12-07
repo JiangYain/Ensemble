@@ -14,7 +14,7 @@ import { REAL_CANVASES, realSessions } from "./layout.real.fixtures";
  * （窗口 800 → 1440：宽 1328 的 `.scene`、高被顶栏占去一截 → 区域 1328×656），一两帧之后外壳换好才量到最终值 1088×704。
  * 第一个区域让卡的尺寸体系翻转（紧凑 → 宽屏），整体重排用的是那个过渡值，列数是错的（70b49d0d：12 列而不是 10 列）；
  * 第二个区域尺寸体系没变，持有逻辑按“窗口变了已有的卡不动”不再重排，页面就停在了错的排布上。
- * 数字取自 `.tmp/layout-work/l5-area-cols.ts`；这里直接驱动 `HeldLayout`，时钟是假的（`performance.now` 不参与）。
+ * 数字取自当时的实测排布；这里直接驱动 `HeldLayout`，时钟是假的（`performance.now` 不参与）。
  */
 
 const FINAL: Area = { w: 1088, h: 704 }; // 1440×900 的窗口、宽外壳（侧栏 240）
@@ -23,9 +23,9 @@ const AT_800: Area = { w: 688, h: 656 }; // 800×900，窄外壳（顶栏）：�
 const AT_1024: Area = { w: 672, h: 704 }; // 1024×900，宽外壳：宽 672 < 720 → 紧凑
 const AT_1280: Area = { w: 928, h: 528 };
 const AT_1920: Area = { w: 1568, h: 896 };
-/** 宽外壳里的另外两个区域：四张画布在 1328×704、960×704 下的规划都与 1088×704（以及彼此）不同（`l5-window-areas.ts` 的表）。 */
-const WIDE_SHORT: Area = { w: 1328, h: 704 };
-const WIDE_NARROW: Area = { w: 960, h: 704 };
+/** 同为宽屏尺寸体系，通过改变可用宽高比触发不同的列数。 */
+const WIDE_SHORT: Area = { w: 1440, h: 600 };
+const WIDE_NARROW: Area = { w: 800, h: 704 };
 
 const planOf = (sessions: readonly SessionSummary[], area: Area): SceneLayout => layoutScene(sessions, { area, grid: true, hideContextNodes: true });
 const positionsOf = (layout: SceneLayout): string[] => layout.nodes.map((n) => `${n.id}@${n.x},${n.y}`);
@@ -61,7 +61,14 @@ describe("窗口经过窄外壳再回到宽屏，与刷新同一个窗口的排�
     run.show(FINAL, 0);
     run.show(AT_800, 1000);
     const flipped = run.show(TRANSIENT, 2000);
-    expect(columnsOf(flipped.shown), "前提：过渡值排出来的列数与最终值不同").not.toBe(columnsOf(planOf(sessions, FINAL)));
+    const finalPlan = planOf(sessions, FINAL);
+    if (name === "88e325d7") {
+      // 来源固定在左侧后，这张画布在两个实测区域均选择同一套六列布局。
+      expect(columnsOf(flipped.shown)).toBe(6);
+      expect(positionsOf(flipped.shown)).toEqual(positionsOf(finalPlan));
+    } else {
+      expect(columnsOf(flipped.shown), "过渡值与最终值的列数不同，确实需要校正").not.toBe(columnsOf(finalPlan));
+    }
     const back = run.show(FINAL, 2016);
 
     const fresh = planOf(sessions, FINAL);

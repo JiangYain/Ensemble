@@ -118,6 +118,7 @@ describe("设置 · 角色（ProfilesSection）", () => {
     harness: select(row, "harness").value,
     model: select(row, "model").value,
     effort: select(row, "effort").value,
+    fast: select(row, "fast").value,
     access: select(row, "access").value,
   });
   const options = (element: HTMLSelectElement): HTMLOptionElement[] => [...element.querySelectorAll<HTMLOptionElement>("option")];
@@ -175,7 +176,7 @@ describe("设置 · 角色（ProfilesSection）", () => {
       expect(select(draft, "harness").value).toBe("");
       expect(labels(select(draft, "harness"))).toEqual(["选择执行端", "Codex", "Pi"]);
       expect(options(select(draft, "harness"))[0]!.disabled).toBe(true);
-      expect((["model", "effort", "access"] as const).map((field) => select(draft, field).disabled)).toEqual([true, true, true]);
+      expect((["model", "effort", "fast", "access"] as const).map((field) => select(draft, field).disabled)).toEqual([true, true, true, true]);
 
       await flush();
       expect(put).not.toHaveBeenCalled();

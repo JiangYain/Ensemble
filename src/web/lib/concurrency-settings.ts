@@ -24,7 +24,7 @@ export interface ConcurrencyDisplay {
   /** 要显示的上限：有改动在途时是用户要的值，否则是服务端当前生效的。 */
   value: ConcurrencyValue;
   source: ConcurrencySetting["source"];
-  /** 用户在这里指定过的值（含在途的）；没有就不提供“恢复默认”。 */
+  /** 用户指定的上限，包含正在保存的值。 */
   stored: ConcurrencyValue | undefined;
   /** 清掉指定之后会落到的值（环境变量或内置默认）。 */
   inherited: ConcurrencyValue;

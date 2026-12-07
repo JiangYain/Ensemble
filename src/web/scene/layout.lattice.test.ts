@@ -25,7 +25,7 @@ describe("格点排布 · 经典还是格点", () => {
     const layout = layoutScene(singles("cursor:five", 5), { area: WIDE, grid: true, hideContextNodes: true });
     expect(layout.grid).toBe(true);
     expect(layout.fitAll).toBeUndefined();
-    expect(sortedUnique(agentsOf(layout).map((node) => node.x)).length).toBeGreaterThanOrEqual(3);
+    expect(sortedUnique(layout.nodes.map((node) => node.x)).length).toBeGreaterThanOrEqual(3);
     expect(layout.bounds.w).toBeLessThanOrEqual(WIDE.w);
     expect(layout.bounds.h).toBeLessThanOrEqual(WIDE.h);
   });
@@ -54,18 +54,17 @@ describe("格点排布 · 同一套列距与行距", () => {
     const layout = layoutScene(singles("cursor:big", 24), options);
     expect(layout.grid).toBe(true);
     const agents = agentsOf(layout);
-    expect(steps(sortedUnique(agents.map((node) => node.x)))).toEqual(Array(4).fill(280));
-    expect(steps(sortedUnique(agents.map((node) => node.y)))).toEqual(Array(4).fill(136));
+    expect(steps(sortedUnique(agents.map((node) => node.x)))).toEqual(Array(3).fill(280));
+    expect(steps(sortedUnique(agents.map((node) => node.y)))).toEqual(Array(5).fill(136));
   });
 
-  it("每张会话卡的宽高都一样，来源卡紧贴它所在格子的左缘（比会话卡窄）或居中在整块的宽度里", () => {
+  it("每张会话卡的宽高都一样，来源单独占左侧第一列", () => {
     const layout = layoutScene(singles("cursor:big", 24), options);
     for (const node of agentsOf(layout)) expect([node.w, node.h]).toEqual([NODE.agentW, NODE.agentH]);
     const origin = layout.nodes.find((node) => node.kind === "origin")!;
     expect(origin.w).toBe(NODE.originW);
     const left = Math.min(...agentsOf(layout).map((node) => node.x));
-    const right = Math.max(...agentsOf(layout).map((node) => node.x + node.w));
-    expect(origin.x + origin.w / 2).toBe((left + right) / 2);
+    expect(left - origin.x).toBe(cellsFor(false).pitchX);
   });
 
   it("紧凑模式（取景区域宽不足 720）：卡宽 208、列距 24、行距 16，列与行同样整齐", () => {

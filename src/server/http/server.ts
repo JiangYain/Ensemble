@@ -45,7 +45,8 @@ import { waitForSessions } from "../wait";
 import { resolveDelegationFields } from "../profiles";
 import { Broadcaster } from "./broadcaster";
 import type { SettingsStore } from "../settings";
-import { answerQuestionBody, archiveBody, collectBody, declineQuestionBody, delegateBody, formatZodError, putProfileBody, relinkBody, renameProfileBody, reportQuery, retentionBody, sendBody, setConcurrencyBody, setModelsBody, unarchiveBody, waitBody } from "./schemas";
+import type { ReleaseUpdates } from "../updates";
+import { answerQuestionBody, archiveBody, collectBody, declineQuestionBody, delegateBody, formatZodError, putProfileBody, releaseUpdateBody, relinkBody, renameProfileBody, reportQuery, retentionBody, sendBody, setConcurrencyBody, setModelsBody, unarchiveBody, waitBody } from "./schemas";
 
 export interface HttpDeps {
   hub: EventHub;
@@ -58,6 +59,7 @@ export interface HttpDeps {
   concurrency: ConcurrencyControl;
   /** 留存策略的执行者：用户改了策略后立刻清扫一次，并报告最近一次清扫的结果（只归档，不删除）。 */
   retention: RetentionSweeper;
+  updates: ReleaseUpdates;
   /** 读取来源工作目录的 Git 状态（画布上来源节点左边的 Git 节点）。 */
   git: GitInspector;
   log: Logger;
@@ -200,6 +202,11 @@ export function createHttpServer(deps: HttpDeps): { server: Server; broadcaster:
     const sessionId = parts[0] === "sessions" ? parts[1] : undefined;
 
     if (route === "GET /state") return sendJson(res, 200, snapshot());
+    if (route === "GET /version") return sendJson(res, 200, await deps.updates.status(url.searchParams.get("refresh") === "1"));
+    if (route === "POST /version/update") {
+      const { target, version } = parseBody(releaseUpdateBody, await readJson(req));
+      return sendJson(res, 202, await deps.updates.start(target, version));
+    }
 
     if (route === "GET /stream") {
       const lastHeader = req.headers["last-event-id"];
@@ -244,15 +251,22 @@ export function createHttpServer(deps: HttpDeps): { server: Server; broadcaster:
       const executor = deps.registry.get(id);
       if (!executor) throw new EnsembleError("not_found", `Harness "${id}" is not enabled.`);
       const body = parseBody(setModelsBody, await readJson(req));
-      const chosen = body.userDefaultModel;
-      // 有限制时“必须在名单里”由 settings 在写入时核对；不设限时要对照执行端目录，只有这里拿得到。
-      if (typeof chosen === "string" && body.allowed === null) {
-        const catalog = (await deps.registry.info(id))?.models.map((model) => model.id) ?? [];
-        if (defaultModelFault(catalog, null, chosen) !== undefined) {
-          throw new EnsembleError("model_not_allowed", `Model "${chosen}" cannot be the default: harness "${id}" does not report it.`, { harness: id, requested: chosen });
+      if (body.allowed === undefined) {
+        // 只改 Fast 策略的补丁（schema 已保证此时带了 fastMode、没带 efforts / userDefaultModel）：名单、档位与默认模型在 settings 里原样保留。
+        if (body.fastMode === undefined) throw new EnsembleError("invalid_request", "Send allowed (the list of open models, or null for no limit), or fastMode on its own.");
+        await deps.settings.setFastMode(id, body.fastMode);
+      } else {
+        const chosen = body.userDefaultModel;
+        // 有限制时“必须在名单里”由 settings 在写入时核对；不设限时要对照执行端目录，只有这里拿得到。
+        if (typeof chosen === "string" && body.allowed === null) {
+          const catalog = (await deps.registry.info(id))?.models.map((model) => model.id) ?? [];
+          if (defaultModelFault(catalog, null, chosen) !== undefined) {
+            throw new EnsembleError("model_not_allowed", `Model "${chosen}" cannot be the default: harness "${id}" does not report it.`, { harness: id, requested: chosen });
+          }
         }
+        // fastMode 省略＝不改动：旧版页面只发名单，保存名单不会动 Fast 策略。
+        await deps.settings.setAllowedModels(id, body.allowed, body.efforts, chosen, body.fastMode);
       }
-      await deps.settings.setAllowedModels(id, body.allowed, body.efforts, chosen);
       const response: SetAllowedModelsResponse = { harness: deps.registry.current(executor) };
       return sendJson(res, 200, response);
     }
@@ -322,6 +336,8 @@ export function createHttpServer(deps: HttpDeps): { server: Server; broadcaster:
         ...(resolved.model ? { model: resolved.model } : {}),
         ...(resolved.effort ? { effort: resolved.effort } : {}),
         ...(resolved.access ? { access: resolved.access } : {}),
+        // fast 是布尔：false（明确要标准速度）与 true 一样原样交给 manager，只有 undefined 才是“不指定”，所以不能照上面几项那样按真值判断。
+        ...(resolved.fast === undefined ? {} : { fast: resolved.fast }),
         ...(body.context ? { context: body.context } : {}),
         ...(body.parentSessionId ? { parentSessionId: body.parentSessionId } : {}),
         // 汇聚：上级的两种写法在 manager.delegate 里归一化与核对（对不上就是 400）。

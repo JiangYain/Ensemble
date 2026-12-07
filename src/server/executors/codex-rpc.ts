@@ -24,8 +24,8 @@ export interface CodexLaunch {
   source: string;
 }
 
-export function appServerArgs(launch: CodexLaunch): string[] {
-  return [...launch.prefix, "app-server"];
+export function appServerArgs(launch: CodexLaunch, overrides: readonly string[] = []): string[] {
+  return [...launch.prefix, "app-server", ...overrides.flatMap((override) => ["-c", override])];
 }
 
 export function versionArgs(launch: CodexLaunch): string[] {

@@ -21,13 +21,11 @@ describe("the snapshot format is pinned to the summary shape", () => {
     // 改摘要字段的人会在这里失败，然后读到 snapshot.ts 里“版本加一”的说明。
     expect(Object.keys(SUMMARY_FIELDS).sort()).toEqual([
       "access", "accessEnforcement", "activeRunId", "activity", "archivedAt", "archivedBy", "attention", "capabilities", "childIds",
-      "counters", "createdAt", "cwd", "depth", "effort", "endedAt", "harness", "id", "lastAssistantPreview", "lastError", "lastRun",
+      "counters", "createdAt", "cwd", "depth", "effort", "endedAt", "fast", "harness", "id", "lastAssistantPreview", "lastError", "lastRun",
       "messages", "model", "nativeRef", "openQuestions", "origin", "parentSessionId", "parentSessionIds", "phase", "progress", "runCount", "runtime", "seq",
       "startedAt", "status", "taskPreview", "title", "updatedAt", "usage",
     ].sort());
-    // 版本 2 是 parentSessionIds（汇聚，多于一个上级时才有）加进来之后升的：旧服务重放汇聚会话后写出的版本 1 快照不带它，
-    // 版本号不变的话新服务会采信那一份（见 snapshot.ts 的版本记录，以及 snapshot.version.test.ts）。
-    expect(SNAPSHOT_FORMAT).toBe(2);
+    expect(SNAPSHOT_FORMAT).toBe(3);
   });
 
   it("covers every field that toSummary actually produces", () => {
@@ -56,6 +54,14 @@ describe("buildSnapshot / parseSnapshot", () => {
   it("stores the summary without the child list: the child table is rebuilt from the sessions' own records", () => {
     const snapshot = buildSnapshot(stateOf("done"), 1, 0, "now");
     expect(snapshot.summary.childIds).toEqual([]);
+  });
+
+  it.each([true, false])("preserves a reported Fast value of %s across hot and cold summaries", (fast) => {
+    const state = stateOf("done");
+    state.meta.fast = fast;
+    const snapshot = buildSnapshot(state, 10, 0, "now");
+    expect(toSummary(state).fast).toBe(fast);
+    expect(parseSnapshot(roundTrip(snapshot), state.meta.id)?.summary.fast).toBe(fast);
   });
 
   it("survives a trip through JSON and comes back without the runtime-only fields", () => {
@@ -94,6 +100,7 @@ describe("buildSnapshot / parseSnapshot", () => {
       ["an array", []],
       ["a string", "snapshot"],
       ["another format version", { ...good, format: SNAPSHOT_FORMAT + 1 }],
+      ["a v2 snapshot without the service tier", { ...good, format: 2 }],
       ["no format", without(good, "format")],
       ["another session's id", { ...good, sessionId: "ses_other" }],
       ["no lastSeq", without(good, "lastSeq")],
@@ -112,6 +119,7 @@ describe("buildSnapshot / parseSnapshot", () => {
       ["a summary without activity", { ...good, summary: without(summary, "activity") }],
       ["a summary with an unknown phase", { ...good, summary: { ...summary, phase: "daydreaming" } }],
       ["a summary with an unknown status", { ...good, summary: { ...summary, status: "napping" } }],
+      ["a summary with a non-boolean Fast value", { ...good, summary: { ...summary, fast: "false" } }],
       ["a summary without a title", { ...good, summary: without(summary, "title") }],
     ];
     for (const [label, value] of cases) expect(parseSnapshot(value, "ses_a"), label).toBeUndefined();

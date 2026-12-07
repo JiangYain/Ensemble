@@ -365,24 +365,57 @@ export interface CursorTokenTotals {
   reasoning: number;
   total: number;
   reported: boolean;
+  inputReported?: boolean;
+  outputReported?: boolean;
+  cacheReported?: boolean;
+  totalReported?: boolean;
 }
 
 export function zeroTotals(): CursorTokenTotals {
-  return { input: 0, output: 0, cacheRead: 0, reasoning: 0, total: 0, reported: false };
+  return {
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    reasoning: 0,
+    total: 0,
+    reported: false,
+    inputReported: false,
+    outputReported: false,
+    cacheReported: false,
+    totalReported: false,
+  };
 }
 
 export function readTokenUsage(raw: unknown): CursorTokenTotals | undefined {
   const usage = asRecord(raw);
   if (!usage) return undefined;
-  const input = num(usage["inputTokens"]) ?? 0;
-  const output = num(usage["outputTokens"]) ?? 0;
+  const rawInput = num(usage["inputTokens"]);
+  const rawOutput = num(usage["outputTokens"]);
+  const rawCache = num(usage["cacheReadTokens"]);
+  const rawReasoning = num(usage["reasoningTokens"]);
+  const rawTotal = num(usage["totalTokens"]);
+  if (
+    rawInput === undefined &&
+    rawOutput === undefined &&
+    rawCache === undefined &&
+    rawReasoning === undefined &&
+    rawTotal === undefined
+  ) {
+    return undefined;
+  }
+  const input = rawInput ?? 0;
+  const output = rawOutput ?? 0;
   return {
     input,
     output,
-    cacheRead: num(usage["cacheReadTokens"]) ?? 0,
-    reasoning: num(usage["reasoningTokens"]) ?? 0,
-    total: num(usage["totalTokens"]) ?? input + output,
+    cacheRead: rawCache ?? 0,
+    reasoning: rawReasoning ?? 0,
+    total: rawTotal ?? input + output,
     reported: true,
+    inputReported: rawInput !== undefined,
+    outputReported: rawOutput !== undefined,
+    cacheReported: rawCache !== undefined,
+    totalReported: rawTotal !== undefined || rawInput !== undefined || rawOutput !== undefined,
   };
 }
 
